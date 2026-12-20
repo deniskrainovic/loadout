@@ -226,11 +226,12 @@ fn sessions(paths: &Locations) -> Result<()> {
         let personal =
             matches!(name, "code-review" | "debug" | "docs" | "explain" | "refactor" | "summarize");
         let root = if personal { &paths.home } else { &cwd };
-        for (day, count) in counts.bytes().filter(u8::is_ascii_digit).enumerate() {
-            for n in 0..(count - b'0') as usize {
+        let history = demo_history(name, other, counts);
+        for (day, count) in history.iter().enumerate() {
+            for n in 0..*count {
                 let key = format!("{name}-{other}-{day}-{n}");
                 let session = format!("demo-{other}-{day}");
-                let date = now.date_naive() - Days::new((27 - day) as u64);
+                let date = now.date_naive() - Days::new((history.len() - 1 - day) as u64);
                 let at = date
                     .and_hms_opt(
                         (9 + n * 2 + usize::from(other)) as u32,
@@ -307,4 +308,35 @@ fn sessions(paths: &Locations) -> Result<()> {
         }
     }
     Ok(())
+}
+
+// Keep the most recent 28 days explicit. Each earlier digit describes one
+// week's activity, oldest first, spread over different days of the week.
+fn demo_history(name: &str, other: bool, recent: &str) -> Vec<usize> {
+    let weeks = match (name, other) {
+        ("accessibility-audit", _) => "001023 107250 2041 308305",
+        ("api-contracts", _) => "000000 000000 0234 120358",
+        ("changelog", _) => "110111 111011 2111 112111",
+        ("deploy-preview", _) => "000001 000010 0000 010000",
+        ("project-context", _) => "309582 670748 5760 976518",
+        ("test-suite", _) => "000212 409185 0925 795507",
+        ("triage", _) => "000000 010000 0000 010002",
+        ("visual-review", _) => "100203 001234 0530 033701",
+        ("debug", false) => "100002 304100 2030 502902",
+        ("debug", true) => "030050 005040 0300 610000",
+        ("docs", _) => "002032 000001 0010 201202",
+        ("code-review", false) => "005100 023340 0412 005504",
+        ("code-review", true) => "317039 024781 3408 103628",
+        _ => "",
+    };
+    let mut history = Vec::new();
+    for (week, count) in weeks.bytes().filter(u8::is_ascii_digit).enumerate() {
+        let mut daily = [0; 7];
+        for n in 0..(count - b'0') as usize {
+            daily[(week * 3 + n * 2 + usize::from(other)) % 7] += 1;
+        }
+        history.extend(daily);
+    }
+    history.extend(recent.bytes().filter(u8::is_ascii_digit).map(|d| (d - b'0') as usize));
+    history
 }

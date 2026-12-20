@@ -1,7 +1,7 @@
 //! A disposable, file-granularity index. No connection is shared with the
 //! harnesses, and a missing or unwritable cache never prevents an inventory scan.
 use super::{
-    Signal, id,
+    Period, Signal, id,
     parse::{self, Parsed},
 };
 use crate::{Harness, Locations};
@@ -34,9 +34,10 @@ impl Archive {
     pub fn read_at(paths: &Locations, as_of: DateTime<Local>) -> Self {
         let mut archive = Self { as_of, files: 0, reused: 0, incomplete: 0, cached: true, events: vec![] };
         let mut cache = open_cache(&paths.usage_cache).ok();
-        // Leave headroom for DST and timezone changes. Dates are bucketed
-        // afresh in the reader's local timezone, never by file modification day.
-        let cutoff = as_of.timestamp_millis().saturating_sub(30 * 86_400_000);
+        // Start a day before UTC midnight to cover every local timezone and
+        // DST transition. Matching below uses the exact local date of each event.
+        let first = Period::SixMonths.first_date(as_of.date_naive());
+        let cutoff = first.and_time(chrono::NaiveTime::MIN).and_utc().timestamp_millis() - 86_400_000;
         let mut count = 0;
         'roots: for (harness, dir) in [
             (Harness::Claude, paths.claude.join("projects")),
@@ -74,7 +75,7 @@ impl Archive {
                 let key = blake3::hash(path.as_os_str().as_encoded_bytes());
                 let fingerprint = key.as_bytes().as_slice();
                 let cached =
-                    cache.as_ref().and_then(|db| lookup(db, fingerprint, size, stamp).ok().flatten());
+                    cache.as_ref().and_then(|db| lookup(db, fingerprint, size, stamp, cutoff).ok().flatten());
                 let parsed = if let Some(cached) = cached {
                     archive.reused += 1;
                     cached
@@ -88,7 +89,7 @@ impl Archive {
                     // later refresh see the remainder instead of caching a torn result.
                     if let Some(db) = &cache
                         && file_stamp(path).ok() == Some((size, stamp))
-                        && save(db, fingerprint, size, stamp, &parsed).is_err()
+                        && save(db, fingerprint, size, stamp, cutoff, &parsed).is_err()
                     {
                         cache = None;
                     }
@@ -170,7 +171,7 @@ fn open_cache(dir: &Path) -> Result<Connection> {
     Ok(db)
 }
 
-fn lookup(db: &Connection, key: &[u8], size: i64, stamp: i64) -> Result<Option<Parsed>> {
+fn lookup(db: &Connection, key: &[u8], size: i64, stamp: i64, cutoff: i64) -> Result<Option<Parsed>> {
     db.prepare_cached("INSERT OR IGNORE INTO live(key) VALUES (?)")?.execute([key])?;
     let data: Option<Vec<u8>> = db
         .prepare_cached(
@@ -178,11 +179,16 @@ fn lookup(db: &Connection, key: &[u8], size: i64, stamp: i64) -> Result<Option<P
         )?
         .query_row(params![key, size, stamp], |row| row.get(0))
         .optional()?;
-    Ok(data.and_then(|b| serde_json::from_slice(&b).ok()))
+    // Older builds stored just Parsed and discarded events beyond 30 days.
+    // Treat those entries, or any shorter coverage, as a cache miss once.
+    Ok(data.and_then(|b| {
+        let (since, parsed) = serde_json::from_slice::<(i64, Parsed)>(&b).ok()?;
+        (since <= cutoff).then_some(parsed)
+    }))
 }
 
-fn save(db: &Connection, key: &[u8], size: i64, stamp: i64, parsed: &Parsed) -> Result<()> {
+fn save(db: &Connection, key: &[u8], size: i64, stamp: i64, cutoff: i64, parsed: &Parsed) -> Result<()> {
     db.prepare_cached("INSERT OR REPLACE INTO files(key,size,stamp,signals) VALUES(?,?,?,?)")?
-        .execute(params![key, size, stamp, serde_json::to_vec(parsed)?])?;
+        .execute(params![key, size, stamp, serde_json::to_vec(&(cutoff, parsed))?])?;
     Ok(())
 }

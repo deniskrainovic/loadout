@@ -47,7 +47,7 @@ pub fn inspector(s: &State, t: Theme, selected: Option<usize>, width: f32) -> El
                 .border(1., if active { t.accent.alpha(0.37) } else { Color::TRANSPARENT })
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     s.tab = tab;
-                    s.usage.select_day(None);
+                    s.usage.clear_selection();
                     tx.instant();
                     tx.scroll_to_instant("details", 0., 0.);
                 })

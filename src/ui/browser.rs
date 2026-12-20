@@ -77,9 +77,6 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
         )
         .child(spacer());
     if skills {
-        if let Some(toggle) = activity::reads_filter(s, t, width) {
-            head = head.child(toggle);
-        }
         head = head.child(activity::periods(s, t, compact_header));
     }
     let head = head.child(filter);
@@ -124,6 +121,9 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
                 if active { 600. } else { 480. },
                 if active { t.on_gold } else { t.sub },
             )));
+        }
+        if skills && let Some(toggle) = activity::reads_filter(s, t, width) {
+            access = access.child(spacer()).child(toggle);
         }
         header = header.child(access);
     }
@@ -216,7 +216,7 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
                                 if !s.collapsed.remove(&scope) {
                                     s.collapsed.insert(scope);
                                 }
-                                s.usage.select_day(None);
+                                s.usage.clear_selection();
                             })
                             .child(glyph(if closed { &CHEV } else { &DOWN }, 13., t.muted))
                             .child(heading(name, t))

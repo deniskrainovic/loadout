@@ -402,7 +402,7 @@ impl State {
         self.selected = None;
         self.selected_history = None;
         self.tab = Tab::Details;
-        self.usage.select_day(None);
+        self.usage.clear_selection();
         tx.scroll_to_instant("results", 0., 0.);
         tx.scroll_to_instant("details", 0., 0.);
     }
@@ -433,21 +433,21 @@ impl State {
             self.navigate(page, tx);
             return;
         };
-        // Keep the search and day when comparing a shared skill across
+        // Keep the search and date filter when comparing a shared skill across
         // harnesses. Leave a collection if it excludes the other definition.
-        let day = self.usage.day;
+        let selection = self.usage.selection;
         let query = self.query.text.trim().to_lowercase();
         if self.page != page || !self.includes(i, query.trim_start_matches(['/', '$'])) {
             self.navigate(page, tx);
         }
         self.tab = Tab::Usage;
         self.select(i, tx);
-        self.usage.select_day(day);
+        self.usage.selection = selection;
         tx.scroll_into_view(format!("item-{}", self.row_id(i)));
     }
     fn select(&mut self, index: usize, tx: &mut Tx) {
         tx.instant();
-        self.usage.select_day(None);
+        self.usage.clear_selection();
         if self.tab == Tab::Usage && self.inventory.items[index].kind != Kind::Skill {
             self.tab = Tab::Details;
         }

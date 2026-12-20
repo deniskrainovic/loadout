@@ -1,8 +1,22 @@
 //! The usage view and the inventory share a single window and counting policy.
 //! Reading a large session archive must never hold up workspace navigation.
 use super::*;
-use agent_workspace::usage::{Activity, Archive, Calendar, DAYS, Period, Stats, Trigger, Visit};
-use chrono::{Days, NaiveDate};
+use agent_workspace::usage::{Activity, Archive, Calendar, Period, Stats, Trigger, Visit};
+use std::ops::Range;
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Selection {
+    /// Slot in the overview grid, including its leading blank cells.
+    pub week: Option<usize>,
+    /// Day within the full period, zero-based from the oldest included date.
+    pub day: Option<usize>,
+}
+
+impl Selection {
+    fn span(self, tiles: Tiles) -> Option<Range<usize>> {
+        self.day.map(|day| day..day + 1).or_else(|| self.week.map(|slot| tiles.span(slot)))
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Usage {
@@ -14,7 +28,7 @@ pub(super) struct Usage {
     has_reads: bool,
     include_reads: bool,
     triggers: bool,
-    pub day: Option<usize>,
+    pub selection: Selection,
     page: usize,
 }
 
@@ -25,7 +39,7 @@ impl Usage {
 
     pub fn refresh(&mut self, paths: &Locations, background: bool) {
         if !background {
-            self.archive = Some(Archive::read(paths));
+            self.set_archive(Archive::read(paths));
         } else if self.loader.is_pending() {
             // Coalesce refreshes so a cold scan never starts competing with
             // itself for the on-disk cache. A folder switch can use either result.
@@ -37,15 +51,19 @@ impl Usage {
 
     pub fn poll(&mut self, paths: &Locations, inventory: &Inventory) -> bool {
         let Some(archive) = self.loader.take() else { return false };
-        if self.archive.as_ref().is_some_and(|a| a.as_of.date_naive() != archive.as_of.date_naive()) {
-            self.select_day(None);
-        }
-        self.archive = Some(archive);
+        self.set_archive(archive);
         self.rematch(inventory);
         if std::mem::take(&mut self.repeat) {
             self.refresh(paths, true);
         }
         true
+    }
+
+    fn set_archive(&mut self, archive: Archive) {
+        if self.archive.as_ref().is_some_and(|a| a.as_of.date_naive() != archive.as_of.date_naive()) {
+            self.clear_selection();
+        }
+        self.archive = Some(archive);
     }
 
     pub fn rematch(&mut self, inventory: &Inventory) {
@@ -55,8 +73,8 @@ impl Usage {
         }
     }
 
-    pub(super) fn select_day(&mut self, day: Option<usize>) {
-        self.day = day;
+    pub(super) fn clear_selection(&mut self) {
+        self.selection = Selection::default();
         self.page = 0;
     }
 
@@ -69,10 +87,15 @@ impl Usage {
     pub(super) fn calendar(&self, index: usize, peer: Option<usize>) -> Calendar {
         self.data.calendar(index, peer, self.period, self.include_reads)
     }
+}
 
-    fn date(&self, day: usize) -> NaiveDate {
-        let today = self.archive.as_ref().expect("usage loaded").as_of.date_naive();
-        today - Days::new((DAYS - 1 - day) as u64)
+fn period_labels(period: Period) -> (&'static str, &'static str, &'static str) {
+    match period {
+        Period::Week => ("days-7", "7d", "7 days"),
+        Period::Fortnight => ("days-14", "14d", "14 days"),
+        Period::Month => ("days-28", "28d", "28 days"),
+        Period::ThreeMonths => ("months-3", "3mo", "3 months"),
+        Period::SixMonths => ("months-6", "6mo", "6 months"),
     }
 }
 
@@ -80,12 +103,13 @@ pub(super) fn periods(s: &State, t: Theme, compact: bool) -> El {
     let mut group =
         row().key("period").center_y().gap(2.).padding(3.).radius(6.).fill(t.inset).border(1., t.line);
     for range in Period::ALL {
-        let days = range.len_days();
+        let (key, short, duration) = period_labels(range);
         let active = range == s.usage.period;
-        let name = format!("Show the last {days} days of skill usage");
+        let name = format!("Show the last {duration} of skill usage");
+        let frequency = if range.weekly() { "Weekly totals" } else { "Daily totals" };
         group = group.child(
-            control(t, format!("days-{days}"), &name)
-                .help(name)
+            control(t, key, &name)
+                .help(format!("{name} · {frequency}"))
                 .h(23.)
                 .w(if compact { 32. } else { 39. })
                 .center()
@@ -96,10 +120,13 @@ pub(super) fn periods(s: &State, t: Theme, compact: bool) -> El {
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     tx.instant();
                     s.usage.period = range;
-                    s.usage.select_day(None);
+                    s.usage.clear_selection();
+                    if s.tab == Tab::Usage {
+                        tx.scroll_to_instant("details", 0., 0.);
+                    }
                 })
                 .child(label(
-                    format!("{days}d"),
+                    short,
                     11.5,
                     if active { 620. } else { 480. },
                     if active { t.accent } else { t.muted },
@@ -163,12 +190,11 @@ impl ScopeMap {
             Self::Global => Color::srgb(if t.dark { 0x6adecb } else { 0x07675c }),
         }
     }
-    fn days(self, calendar: &Calendar, period: Period) -> &[u32] {
-        let heat = match self {
+    fn days(self, calendar: &Calendar) -> &[u32] {
+        match self {
             Self::Project => &calendar.project,
             Self::Global => &calendar.global,
-        };
-        &heat[period.start()..]
+        }
     }
     fn color(self, t: Theme, count: u32) -> Color {
         // Empty days recede into the background. Even the first active step
@@ -183,7 +209,47 @@ impl ScopeMap {
     }
 }
 
-// Seven days across, oldest at top left. The legend and the button use the
+// Each map ends at today's date in the lower right. Work backwards in whole
+// weeks, clipping the oldest week at the exact month boundary. An unused
+// leading slot is blank, distinct from a week with zero events.
+#[derive(Clone, Copy)]
+struct Tiles {
+    days: usize,
+    weekly: bool,
+}
+
+impl Tiles {
+    fn new(calendar: &Calendar, period: Period) -> Self {
+        Self { days: calendar.global.len(), weekly: period.weekly() }
+    }
+
+    fn rows(self) -> usize {
+        self.days.div_ceil(if self.weekly { 49 } else { 7 })
+    }
+
+    fn span(self, slot: usize) -> Range<usize> {
+        let stride = if self.weekly { 7 } else { 1 };
+        let newer = self.rows() * 7 - slot - 1;
+        let end = self.days.saturating_sub(newer * stride);
+        end.saturating_sub(stride)..end
+    }
+
+    fn level(self, events: u32) -> u32 {
+        if self.weekly {
+            match events {
+                0 => 0,
+                1..=2 => 1,
+                3..=6 => 2,
+                7..=13 => 3,
+                _ => 4,
+            }
+        } else {
+            events.min(4)
+        }
+    }
+}
+
+// Seven cells across, oldest at top left. The legend and the button use the
 // same geometry so the two columns stay aligned as the split view narrows.
 #[derive(Clone, Copy)]
 struct Mini {
@@ -212,17 +278,20 @@ impl Mini {
 
     // The miniatures are a single click target. Paint one shape per map so
     // the virtual list doesn't have to lay out 56 separate cells per row.
-    fn grid(self, t: Theme, scope: ScopeMap, days: &[u32]) -> El {
+    fn grid(self, t: Theme, scope: ScopeMap, days: &[u32], tiles: Tiles) -> El {
         let pitch = self.side + self.gap;
-        let mut shape = rune::Shape::with_capacity(days.len());
-        for (i, &n) in days.iter().enumerate() {
+        let mut shape = rune::Shape::with_capacity(tiles.rows() * 7);
+        for i in 0..tiles.rows() * 7 {
+            let span = tiles.span(i);
+            if span.is_empty() {
+                continue;
+            }
+            let level = tiles.level(days[span].iter().sum());
             let x = (i % 7) as f32 * pitch;
             let y = (i / 7) as f32 * pitch;
-            shape = shape.rounded_rect([x, y, self.side, self.side], 1., scope.color(t, n));
+            shape = shape.rounded_rect([x, y, self.side, self.side], 1., scope.color(t, level));
         }
-        rune::canvas(shape)
-            .size(7. * pitch - self.gap, (days.len() / 7) as f32 * pitch - self.gap)
-            .a11y_hidden()
+        rune::canvas(shape).size(7. * pitch - self.gap, tiles.rows() as f32 * pitch - self.gap).a11y_hidden()
     }
 }
 
@@ -253,13 +322,17 @@ pub(super) fn indicator(s: &State, t: Theme, index: usize, peer: Option<usize>, 
     let mini = Mini::new(width);
     let w = if s.inventory.folder.is_some() { mini.width() * 2. + mini.gutter } else { mini.width() } + 8.;
     let inferred = cal.inferred > 0;
-    let mut summary = vec![format!("Last {} days", u.period.len_days())];
+    let tiles = Tiles::new(&cal, u.period);
+    let mut summary = vec![format!("Last {}", period_labels(u.period).2)];
+    if tiles.weekly {
+        summary.push("Weekly totals".into());
+    }
     let mut strip = mini.strip();
     for scope in ScopeMap::visible(s) {
-        let days = scope.days(&cal, u.period);
+        let days = scope.days(&cal);
         let total: u32 = days.iter().sum();
         summary.push(format!("{} {total}", scope.name()));
-        let grid = mini.grid(t, scope, days);
+        let grid = mini.grid(t, scope, days, tiles);
         let ink = if total > 0 { scope.ink(t) } else { t.muted };
         let number = if total >= 1000 { format!("{}k", total / 1000) } else { total.to_string() };
         let size = if number.len() > 2 { 10.5 } else { 12. };
@@ -340,33 +413,36 @@ pub(super) fn inspector(s: &State, t: Theme, index: usize, width: f32, pad: f32)
     let Some(archive) = u.archive.as_ref() else {
         return content.child(title).child(paragraph("Reading local session history…", t));
     };
-    let date = |day| u.date(day).format("%b %-d").to_string();
+    let cal = u.calendar(index, peer);
+    let tiles = Tiles::new(&cal, u.period);
+    let selection = u.selection.span(tiles);
     let project = s.inventory.folder.is_some();
     let context = if project {
         "Global includes this project".to_owned()
     } else {
-        format!("Last {} days", u.period.len_days())
+        format!("Last {}", period_labels(u.period).2)
     };
-    let span = format!("{} – {}   ·   {context}", date(u.period.start()), date(DAYS - 1));
+    let span = format!("{} – {}   ·   {context}", cal.first.format("%b %-d"), archive.as_of.format("%b %-d"));
     content = content.child(col().w_full().gap(4.).child(title).child(label(span, 12., 470., t.muted)));
-    let cal = u.calendar(index, peer);
     let space = width - 2. * pad;
-    content = content.child(calendars(s, t, &cal, space)).child(calendar_key(s, t, &cal));
+    content = content.child(calendars(s, t, &cal, tiles, space)).child(calendar_key(s, t, &cal, tiles));
     if cal.inferred > 0 {
         content = content.child(reads_toggle(t, u, cal.inferred));
     }
     let visits: Vec<_> = u
         .data
         .visits(index, peer)
+        .take_while(|v| v.age_days < tiles.days)
+        .filter(|v| u.include_reads || v.trigger != Trigger::Inferred)
         .filter(|v| {
-            v.day >= u.period.start()
-                && u.day.is_none_or(|day| day == v.day)
-                && (u.include_reads || v.trigger != Trigger::Inferred)
+            selection.as_ref().is_none_or(|span| cal.day_index(v).is_some_and(|day| span.contains(&day)))
         })
         .collect();
     if visits.is_empty() {
-        let reason = if u.day.is_some() {
+        let reason = if u.selection.day.is_some() {
             "No matching uses on this day."
+        } else if u.selection.week.is_some() {
+            "No matching uses in this week."
         } else if cal.inferred > 0 {
             "Only file reads were found. Include them to see when Codex opened this skill. A read alone does not confirm an invocation."
         } else if archive.files == 0 {
@@ -405,13 +481,24 @@ pub(super) fn inspector(s: &State, t: Theme, index: usize, width: f32, pad: f32)
     content.child(notes)
 }
 
-fn calendar_key(s: &State, t: Theme, cal: &Calendar) -> El {
-    if let Some(day) = s.usage.day {
-        let date = s.usage.date(day).format("%a, %b %-d").to_string();
-        let count = cal.global[day];
+fn date_label(cal: &Calendar, span: Range<usize>) -> String {
+    let first = cal.date(span.start);
+    let last = cal.date(span.end - 1);
+    if first == last {
+        first.format("%a, %b %-d").to_string()
+    } else {
+        format!("{} – {}", first.format("%b %-d"), last.format("%b %-d"))
+    }
+}
+
+fn calendar_key(s: &State, t: Theme, cal: &Calendar, tiles: Tiles) -> El {
+    if let Some(span) = s.usage.selection.span(tiles) {
+        let date = date_label(cal, span.clone());
+        let count: u32 = cal.global[span].iter().sum();
         let unit = if count == 1 { "event" } else { "events" };
+        let reset = if tiles.weekly { "All weeks" } else { "All days" };
         return row()
-            .key("day-filter")
+            .key(if s.usage.selection.day.is_some() { "day-filter" } else { "week-filter" })
             .w_full()
             .h(28.)
             .center_y()
@@ -422,12 +509,15 @@ fn calendar_key(s: &State, t: Theme, cal: &Calendar) -> El {
             .child(label(format!("{date}  ·  {count} {unit}"), 12., 560., t.accent))
             .child(spacer())
             .child(
-                control(t, "clear-day", "Show all days")
+                control(t, "clear-day", if tiles.weekly { "Show all weeks" } else { "Show all days" })
                     .h(24.)
                     .px(6.)
                     .gap(5.)
-                    .on_press(|s: &mut State| s.usage.select_day(None))
-                    .child(label("All days", 11.5, 550., t.accent))
+                    .on_press(|s: &mut State, tx: &mut Tx| {
+                        tx.instant();
+                        s.usage.clear_selection();
+                    })
+                    .child(label(reset, 11.5, 550., t.accent))
                     .child(glyph(&CLOSE, 11., t.accent)),
             );
     }
@@ -441,11 +531,19 @@ fn calendar_key(s: &State, t: Theme, cal: &Calendar) -> El {
         }
         legend = legend.child(sample);
     }
+    let (prompt, help) = if tiles.weekly {
+        (
+            "Click a week to expand",
+            "Each square is a week · 0, 1–2, 3–6, 7–13 or 14+ uses. The first week may be shorter.",
+        )
+    } else {
+        ("Click a day to filter", "Each square is one day · 0, 1, 2, 3 or 4+ uses")
+    };
     legend
         .child(label("More", 11., 450., t.muted))
         .child(spacer())
-        .child(label("Click a day to filter", 11.5, 500., t.sub))
-        .help("Each square is one day · 0, 1, 2, 3 or 4+ uses")
+        .child(label(prompt, 11.5, 500., t.sub))
+        .help(help)
 }
 
 #[derive(Clone, Copy)]
@@ -456,12 +554,11 @@ struct Grid {
     height: f32,
 }
 
-fn calendars(s: &State, t: Theme, cal: &Calendar, space: f32) -> El {
-    let u = &s.usage;
+fn calendars(s: &State, t: Theme, cal: &Calendar, tiles: Tiles, space: f32) -> El {
+    let selection = s.usage.selection;
     let project = s.inventory.folder.is_some();
-    let show_weeks = u.period != Period::Week;
     let gutter = if space < 330. { 12. } else { 18. };
-    let axis = if show_weeks { 43. } else { 0. };
+    let axis = if tiles.rows() > 1 { 43. } else { 0. };
     let width = if project { (space - axis - gutter) / 2. } else { space - axis };
     let gap = if width < 130. {
         2.
@@ -473,104 +570,165 @@ fn calendars(s: &State, t: Theme, cal: &Calendar, space: f32) -> El {
     let cell = (width - 6. * gap) / 7.;
     let grid = Grid { width, gap, cell, height: cell.clamp(18., 26.) };
     let mut maps = row().w_full().items_end();
-    if show_weeks {
-        let mut weeks = col().key("week-labels").w(axis).gap(gap).a11y_hidden();
-        for day in (u.period.start()..DAYS).step_by(7) {
-            weeks = weeks.child(row().h(grid.height).center_y().child(label(
-                u.date(day).format("%b %-d").to_string(),
+    if axis > 0. {
+        let mut dates = col().key("week-labels").w(axis).gap(gap).a11y_hidden();
+        if tiles.weekly {
+            dates = dates.child(label("Weeks", 10.5, 500., t.muted));
+        }
+        for r in 0..tiles.rows() {
+            let first = tiles.span(r * 7).start;
+            dates = dates.child(row().h(grid.height).center_y().child(label(
+                cal.date(first).format("%b %-d").to_string(),
                 10.5,
                 490.,
                 t.muted,
             )));
         }
-        maps = maps.child(weeks);
+        maps = maps.child(dates);
     }
-    if project {
-        maps = maps.child(heatmap(s, t, ScopeMap::Project, cal, grid)).child(el().w(gutter));
+    let mut detail = row()
+        .key("week-days")
+        .w_full()
+        .items_end()
+        .child(row().w(axis).h(grid.height).center_y().child(label("Days", 10.5, 500., t.muted)));
+    for scope in ScopeMap::visible(s) {
+        if project && scope == ScopeMap::Global {
+            maps = maps.child(el().w(gutter));
+            detail = detail.child(el().w(gutter));
+        }
+        let map = Heatmap { t, scope, cal, tiles, grid, selection };
+        maps = maps.child(map.overview(s));
+        if let Some(slot) = selection.week {
+            detail = detail.child(map.week_days(tiles.span(slot)));
+        }
     }
-    maps.child(heatmap(s, t, ScopeMap::Global, cal, grid))
+    if selection.week.is_some() { col().w_full().gap(9.).child(maps).child(detail) } else { maps }
 }
 
-fn heatmap(s: &State, t: Theme, scope: ScopeMap, cal: &Calendar, grid: Grid) -> El {
-    let u = &s.usage;
-    let days = scope.days(cal, u.period);
-    let total: u32 = days.iter().sum();
-    let active = days.iter().filter(|n| **n > 0).count();
-    let color = scope.ink(t);
-    let name = scope.name();
-    let summary = format!("{name} · {total} uses in {active} active days");
-    let header = row()
-        .w_full()
-        .center_y()
-        .gap(5.)
-        .child(glyph(scope.icon(), 14., color))
-        .child(label(name, 13., 590., color).truncate())
-        .child(spacer())
-        .child(label(total.to_string(), 19., 660., color));
-    let label_days = format!("{active} active day{}", if active == 1 { "" } else { "s" });
-    let help = match scope {
-        ScopeMap::Project => s.inventory.folder.as_ref().map(|p| s.paths.pretty(p)).unwrap_or_default(),
-        ScopeMap::Global => "All local sessions, including those without a recorded folder".into(),
-    };
-    let head = col().w_full().gap(1.).child(header).child(label(label_days, 11.5, 460., t.muted)).help(help);
-    let Grid { width, gap, cell, height } = grid;
-    let mut calendar =
-        col().key(format!("map-{name}")).role("group").label(summary).w(width).gap(gap).child(head);
-    let mut weekdays = row().pt(3.).gap(gap);
-    for day in u.period.start()..u.period.start() + 7 {
-        let weekday = u.date(day).format("%a").to_string();
-        weekdays = weekdays.child(row().w(cell).center().a11y_hidden().child(label(
-            &weekday[..1],
-            10.,
-            520.,
-            t.muted,
-        )));
-    }
-    calendar = calendar.child(weekdays);
-    for (week, chunk) in days.as_chunks::<7>().0.iter().enumerate() {
-        let mut cells = row().gap(gap);
-        for (offset, &count) in chunk.iter().enumerate() {
-            let day = u.period.start() + 7 * week + offset;
-            let selected = u.day == Some(day);
-            let ink = scope.color(t, count);
-            let help = format!(
-                "{} · {name} · {count} use{}",
-                u.date(day).format("%a, %b %-d"),
-                if count == 1 { "" } else { "s" }
-            );
-            let mut square = control(t, format!("day-{name}-{day}"), &help)
-                .help(help)
-                .size(cell, height)
-                .center()
-                .radius(3.)
-                .checked(selected)
-                .fill(ink)
-                .hover_fill(if selected { ink } else { ink.mix(t.text, 0.25) })
-                .border(
-                    if selected { 2. } else { 1. },
-                    if selected {
-                        t.text
-                    } else if day == DAYS - 1 && u.day.is_none() {
-                        color
-                    } else {
-                        Color::TRANSPARENT
-                    },
-                )
-                .on_press(move |s: &mut State, tx: &mut Tx| {
-                    tx.instant();
-                    s.usage.select_day((!selected).then_some(day));
-                });
-            if selected {
-                let text = count_ink(ink);
-                let number = if count > 99 && cell < 23. { "…".into() } else { count.to_string() };
-                square =
-                    square.child(label(number, if cell < 21. { 10. } else { 11.5 }, 650., text).truncate());
+struct Heatmap<'a> {
+    t: Theme,
+    scope: ScopeMap,
+    cal: &'a Calendar,
+    tiles: Tiles,
+    grid: Grid,
+    selection: Selection,
+}
+
+impl Heatmap<'_> {
+    fn overview(&self, s: &State) -> El {
+        let Self { t, scope, cal, tiles, grid, .. } = *self;
+        let days = scope.days(cal);
+        let total: u32 = days.iter().sum();
+        let active = days.iter().filter(|n| **n > 0).count();
+        let color = scope.ink(t);
+        let name = scope.name();
+        let summary = format!("{name} · {total} uses in {active} active days");
+        let header = row()
+            .w_full()
+            .center_y()
+            .gap(5.)
+            .child(glyph(scope.icon(), 14., color))
+            .child(label(name, 13., 590., color).truncate())
+            .child(spacer())
+            .child(label(total.to_string(), 19., 660., color));
+        let label_days = format!("{active} active day{}", if active == 1 { "" } else { "s" });
+        let help = match scope {
+            ScopeMap::Project => s.inventory.folder.as_ref().map(|p| s.paths.pretty(p)).unwrap_or_default(),
+            ScopeMap::Global => "All local sessions, including those without a recorded folder".into(),
+        };
+        let head =
+            col().w_full().gap(1.).child(header).child(label(label_days, 11.5, 460., t.muted)).help(help);
+        let mut calendar = col()
+            .key(format!("map-{name}"))
+            .role("group")
+            .label(summary)
+            .w(grid.width)
+            .gap(grid.gap)
+            .child(head);
+        if !tiles.weekly {
+            let mut weekdays = row().pt(3.).gap(grid.gap);
+            for day in 0..7 {
+                let weekday = cal.date(day).format("%a").to_string();
+                weekdays = weekdays.child(self.caption(&weekday[..1]));
             }
-            cells = cells.child(square);
+            calendar = calendar.child(weekdays);
         }
-        calendar = calendar.child(cells);
+        for r in 0..tiles.rows() {
+            let mut cells = row().gap(grid.gap);
+            for slot in r * 7..(r + 1) * 7 {
+                cells = cells.child(self.square(slot, tiles.weekly));
+            }
+            calendar = calendar.child(cells);
+        }
+        calendar
     }
-    calendar
+
+    fn caption(&self, value: &str) -> El {
+        row().w(self.grid.cell).center().a11y_hidden().child(label(value, 10., 520., self.t.muted))
+    }
+
+    fn week_days(&self, span: Range<usize>) -> El {
+        let mut labels = row().gap(self.grid.gap);
+        let mut cells = row().gap(self.grid.gap);
+        for day in span {
+            labels = labels.child(self.caption(&self.cal.date(day).format("%-d").to_string()));
+            cells = cells.child(self.square(day, false));
+        }
+        col().w(self.grid.width).gap(self.grid.gap).items_end().child(labels).child(cells)
+    }
+
+    fn square(&self, slot: usize, weekly: bool) -> El {
+        let Self { t, scope, cal, tiles, grid, selection } = *self;
+        let (unit, selected, span) = if weekly {
+            ("week", selection.week == Some(slot), tiles.span(slot))
+        } else {
+            ("day", selection.day == Some(slot), slot..slot + 1)
+        };
+        if span.is_empty() {
+            return el().size(grid.cell, grid.height).a11y_hidden();
+        }
+        let count = scope.days(cal)[span.clone()].iter().sum::<u32>();
+        let ink = scope.color(t, if weekly { tiles.level(count) } else { count });
+        let current = span.end == tiles.days && selection.week.is_none() && selection.day.is_none();
+        let name = scope.name();
+        let help =
+            format!("{} · {name} · {count} use{}", date_label(cal, span), if count == 1 { "" } else { "s" });
+        let mut square = control(t, format!("{unit}-{name}-{slot}"), &help)
+            .help(help)
+            .size(grid.cell, grid.height)
+            .center()
+            .radius(3.)
+            .checked(selected)
+            .fill(ink)
+            .hover_fill(if selected { ink } else { ink.mix(t.text, 0.25) })
+            .border(
+                if selected { 2. } else { 1. },
+                if selected {
+                    t.text
+                } else if current {
+                    scope.ink(t)
+                } else {
+                    Color::TRANSPARENT
+                },
+            )
+            .on_press(move |s: &mut State, tx: &mut Tx| {
+                tx.instant();
+                let next = (!selected).then_some(slot);
+                if weekly {
+                    s.usage.selection = Selection { week: next, day: None };
+                } else {
+                    s.usage.selection.day = next;
+                }
+                s.usage.page = 0;
+            });
+        if selected {
+            let number = if count > 99 && grid.cell < 23. { "…".into() } else { count.to_string() };
+            square = square.child(
+                label(number, if grid.cell < 21. { 10. } else { 11.5 }, 650., count_ink(ink)).truncate(),
+            );
+        }
+        square
+    }
 }
 
 fn count_ink(square: Color) -> Color {
@@ -672,7 +830,7 @@ fn breakdown(
     }
     let last = if total.inferred > 0 { "Last seen" } else { "Last used" };
     table = table.child(metric(label_row("Sessions"), |x| x.sessions.to_string()));
-    if u.day.is_some() {
+    if u.selection.day.is_some() {
         table.child(metric(label_row(last), |x| {
             x.last.map(|at| at.format("%H:%M").to_string()).unwrap_or_else(|| "—".into())
         }))
@@ -691,7 +849,16 @@ fn recent(t: Theme, u: &Usage, visits: &[&Visit], project: bool) -> El {
         .w_full()
         .center_y()
         .gap(4.)
-        .child(heading(if u.day.is_some() { "Selected day" } else { "Recent activity" }, t))
+        .child(heading(
+            if u.selection.day.is_some() {
+                "Selected day"
+            } else if u.selection.week.is_some() {
+                "Selected week"
+            } else {
+                "Recent activity"
+            },
+            t,
+        ))
         .child(spacer());
     if pages > 1 {
         let nav = |key, name, icon, to: Option<usize>| {
@@ -747,6 +914,28 @@ fn recent(t: Theme, u: &Usage, visits: &[&Visit], project: bool) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weekly_tiles_cover_each_included_date_once_and_end_with_the_last_seven_days() {
+        for days in (89..=92).chain(181..=184) {
+            let tiles = Tiles { days, weekly: true };
+            let slots = tiles.rows() * 7;
+            assert_eq!(tiles.rows(), if days < 100 { 2 } else { 4 });
+            let ranges =
+                (0..slots).map(|slot| tiles.span(slot)).filter(|r| !r.is_empty()).collect::<Vec<_>>();
+            assert_eq!(ranges.len(), days.div_ceil(7));
+            assert_eq!(ranges.last().unwrap(), &(days - 7..days));
+            assert_eq!(ranges.into_iter().flatten().collect::<Vec<_>>(), (0..days).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn long_windows_use_a_separate_scale_for_weekly_totals() {
+        let weeks = Tiles { days: 182, weekly: true };
+        assert_eq!([0, 1, 2, 3, 6, 7, 13, 14, 1000].map(|n| weeks.level(n)), [0, 1, 1, 2, 2, 3, 3, 4, 4]);
+        let days = Tiles { days: 28, weekly: false };
+        assert_eq!([0, 1, 2, 3, 4, 10].map(|n| days.level(n)), [0, 1, 2, 3, 4, 4]);
+    }
 
     #[test]
     fn active_days_stand_out_and_selected_counts_remain_readable() {

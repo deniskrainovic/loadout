@@ -12,7 +12,7 @@ Loadout is a native desktop app for **Claude Code** and **Codex**, built with Ru
 </picture>
 
 - **See who can run a skill.** Filter by **User + agent**, **User only** or **Agent only**.
-- **See which skills you use.** Compare project and global heatmaps over 7, 14 or 28 days. Click a map to see activity by day, harness and trigger.
+- **See which skills you use.** Compare project and global heatmaps across five time windows, from one week to six months. Click a map to see activity by date, harness and trigger.
 - **Trace a setting to its source.** Check which file supplied it, what overrides it and which settings the project inherits.
 - **Undo changes.** Disable a skill, remove it from one or both tools, or restore a previous setting from **Change history**.
 
@@ -50,7 +50,9 @@ Loadout reads local files. It never launches an agent, executes a hook or connec
 
 Gold shows activity in the open folder and its subfolders. Teal shows the global total, including that folder. In Global view you see just the teal map. A row with both logos combines the harnesses when they share the same skill document.
 
-![The demo’s code-review skill has 18 uses in Orbit and 45 globally. Its Usage tab breaks down both totals by harness.](assets/usage.png)
+Skills opens with **28d** selected. Choose **3mo** or **6mo** to see weekly totals through today. In **Usage**, click a week to reveal its days, then click a day to see the individual records.
+
+![Six months of code-review activity in Orbit and globally. The latest week is expanded into daily counts with a breakdown by harness.](assets/usage.png)
 
 Counts come from [existing local session records](docs/usage.md#read-skill-activity). Missing sessions can leave gaps. **Inferred reads** adds likely Codex file reads to the maps and starts off because opening a file alone cannot confirm an invocation.
 
@@ -85,5 +87,5 @@ The tests use temporary homes and Rune's headless runtime. You can regenerate th
 ```sh
 cargo run --locked -- --demo --theme dark --scale 2 --snap assets/workspace.png
 cargo run --locked -- --demo --theme light --scale 2 --snap assets/workspace-light.png
-cargo run --locked -- --demo --theme dark --size 1320x992 --scale 2 --script scripts/usage-demo.json --at 1.3 --snap assets/usage.png
+cargo run --locked -- --demo --theme dark --size 1320x950 --scale 2 --script scripts/usage-demo.json --at 1.7 --snap assets/usage.png
 ```

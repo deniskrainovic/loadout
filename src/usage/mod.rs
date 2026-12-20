@@ -8,13 +8,12 @@ mod codex;
 mod parse;
 
 use crate::{Harness, Inventory, Kind};
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Days, Local, Months, NaiveDate};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 pub use archive::Archive;
-pub const DAYS: usize = 28;
 type Id = u64;
 
 fn id(value: impl AsRef<[u8]>) -> Id {
@@ -83,12 +82,14 @@ pub struct Visit {
     pub harness: Harness,
     pub trigger: Trigger,
     pub in_project: bool,
-    pub day: usize,
+    /// Local calendar days before the archive's reference date. Today is zero.
+    pub age_days: usize,
     session: Id,
 }
 
 #[derive(Default)]
 pub struct Activity {
+    through: NaiveDate,
     // Index into the sorted inventory, then newest first.
     rows: Vec<Vec<Visit>>,
 }
@@ -99,29 +100,48 @@ pub enum Period {
     Fortnight,
     #[default]
     Month,
+    ThreeMonths,
+    SixMonths,
 }
 impl Period {
-    pub const ALL: [Self; 3] = [Self::Week, Self::Fortnight, Self::Month];
+    pub const ALL: [Self; 5] = [Self::Week, Self::Fortnight, Self::Month, Self::ThreeMonths, Self::SixMonths];
 
-    pub fn len_days(self) -> usize {
+    /// First included local date. Rolling months exclude the corresponding
+    /// date N months ago, clamped to the last day of a shorter month.
+    pub fn first_date(self, through: NaiveDate) -> NaiveDate {
         match self {
-            Self::Week => 7,
-            Self::Fortnight => 14,
-            Self::Month => DAYS,
+            Self::Week => through - Days::new(6),
+            Self::Fortnight => through - Days::new(13),
+            Self::Month => through - Days::new(27),
+            Self::ThreeMonths => through - Months::new(3) + Days::new(1),
+            Self::SixMonths => through - Months::new(6) + Days::new(1),
         }
     }
-    pub fn start(self) -> usize {
-        DAYS - self.len_days()
+
+    pub fn weekly(self) -> bool {
+        matches!(self, Self::ThreeMonths | Self::SixMonths)
     }
 }
 
 #[derive(Default, Debug)]
 pub struct Calendar {
-    pub project: [u32; DAYS],
-    pub global: [u32; DAYS],
+    pub first: NaiveDate,
+    /// Both series contain one entry per date in the selected window, oldest first.
+    pub project: Vec<u32>,
+    pub global: Vec<u32>,
     pub inferred: u32,
     pub project_inferred: u32,
     pub has_history: bool,
+}
+
+impl Calendar {
+    pub fn date(&self, day: usize) -> NaiveDate {
+        self.first + Days::new(day as u64)
+    }
+
+    pub fn day_index(&self, visit: &Visit) -> Option<usize> {
+        self.global.len().checked_sub(visit.age_days + 1)
+    }
 }
 
 #[derive(Default, Debug)]
@@ -181,12 +201,14 @@ impl Activity {
     }
 
     pub fn calendar(&self, index: usize, peer: Option<usize>, period: Period, inferred: bool) -> Calendar {
-        let mut result = Calendar::default();
+        let first = period.first_date(self.through);
+        let days = (self.through - first).num_days() as usize + 1;
+        let mut result =
+            Calendar { first, project: vec![0; days], global: vec![0; days], ..Default::default() };
         for v in self.visits(index, peer) {
             result.has_history = true;
-            if v.day < period.start() {
-                continue;
-            }
+            // Visits from both harnesses are merged newest first.
+            let Some(day) = result.day_index(v) else { break };
             if v.trigger == Trigger::Inferred {
                 result.inferred += 1;
                 result.project_inferred += u32::from(v.in_project);
@@ -194,9 +216,9 @@ impl Activity {
                     continue;
                 }
             }
-            result.global[v.day] += 1;
+            result.global[day] += 1;
             if v.in_project {
-                result.project[v.day] += 1;
+                result.project[day] += 1;
             }
         }
         result
@@ -263,6 +285,8 @@ impl Archive {
     /// Resolve again when the inventory changes so opening a folder never
     /// requires replaying transcripts. A linked alias shares its document.
     pub fn match_inventory(&self, inventory: &Inventory) -> Activity {
+        let through = self.as_of.date_naive();
+        let first = Period::SixMonths.first_date(through);
         let definitions = Definitions::new(inventory);
         let folder = inventory.folder.as_deref().map(path_id);
         let mut distinct = HashMap::new();
@@ -271,8 +295,7 @@ impl Archive {
             let Some(at) = DateTime::from_timestamp_millis(signal.at).map(|d| d.with_timezone(&Local)) else {
                 continue;
             };
-            let age = (self.as_of.date_naive() - at.date_naive()).num_days();
-            if !(0..DAYS as i64).contains(&age) || at > self.as_of {
+            if at.date_naive() < first || at > self.as_of {
                 continue;
             }
             let visit = Visit {
@@ -280,7 +303,7 @@ impl Archive {
                 harness: *harness,
                 trigger: signal.trigger,
                 in_project: folder.is_some_and(|p| signal.directories.contains(&p)),
-                day: DAYS - 1 - age as usize,
+                age_days: (through - at.date_naive()).num_days() as usize,
                 session: signal.session,
             };
             let slot = distinct.entry((*harness, doc, signal.unit)).or_insert(visit);
@@ -307,7 +330,7 @@ impl Archive {
                 Vec::new()
             })
             .collect();
-        Activity { rows }
+        Activity { through, rows }
     }
 }
 

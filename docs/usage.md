@@ -24,16 +24,25 @@ Loadout gives each skill a pixel-art icon based on its name. The same icon appea
 
 ## Read skill activity
 
-Choose **7d**, **14d** or **28d** in Skills. Each square represents one local calendar day. Read left to right, then top to bottom. Today is at the bottom right. The five color levels mean 0, 1, 2, 3 and 4 or more uses. The number beside each map is the total for the whole range.
+Choose a time window in **Skills**. It applies to the whole list and the **Usage** tab. Read each map from left to right, then top to bottom. The bottom-right square ends today in your local time zone.
+
+| Window | Each square shows | Color levels in uses |
+| --- | --- | --- |
+| **7d**, **14d**, **28d** (default) | One day | 0, 1, 2, 3, 4+ |
+| **3mo**, **6mo** | One week | 0, 1–2, 3–6, 7–13, 14+ |
+
+The longer windows cover rolling calendar months. On December 20, **3mo** starts September 21 and **6mo** starts June 21. Weeks count back seven days at a time from today. The first week can be shorter. Blank spaces before it fall outside the window.
 
 | Map | What it counts |
 | --- | --- |
 | Gold folder | Sessions whose recorded working directory was the open folder or a descendant |
 | Teal globe | All matching sessions on this machine, including the project and any without a recorded folder |
 
-These are overlapping totals. For example, the demo’s **code-review** has 18 uses in Orbit and 45 globally. That leaves 27 outside Orbit. Switching to **Global** hides the project map.
+These are overlapping totals. For example, over 28 days the demo’s **code-review** has 18 uses in Orbit and 45 globally. That leaves 27 outside Orbit. Switching to **Global** hides the project map.
 
-Click the maps on a row or select the **Usage** tab. In the 14-day and 28-day views, the date on the left marks the first day of each row. Hover a square for its date and count. Click a square to highlight that day in both maps and filter the breakdown and activity list. The totals above the maps still cover the whole range. Click the square again or choose **All days** to clear the filter.
+Click a skill’s maps or open **Usage**. Hover over a square to see its dates and count. Click a week to reveal its days, then select a day to narrow the breakdown and activity list further. Both maps highlight the selection. The totals above them still cover the full window.
+
+Click the selected day again to return to its week. Choose **All weeks** or **All days** to clear the date filter. When comparing a shared skill, you can switch harnesses without losing the selected dates.
 
 **By harness** separates Claude Code and Codex. For a shared row, the sidebar lets you inspect one harness at a time. **By trigger** separates an explicit **User request** from an **Agent call** made through a tool. **Unspecified** means the skill was loaded but the record doesn’t identify the trigger. **Sessions** counts distinct recorded sessions, even when a skill ran several times in one session.
 
@@ -52,13 +61,13 @@ Loadout reads JSONL and Zstandard-compressed JSONL. It matches a recorded skill 
 
 **Inferred reads** starts off. Some Codex sessions only show a command opening `SKILL.md`. A clock and a read count mark skills with only that evidence. Toggle **Inferred reads** above the list (**Reads** in narrow windows) or **Include inferred reads** in Usage to add it to all maps for the current app session. Totals containing inferred reads appear in purple in the list. A direct load takes precedence over a read in the same recorded turn.
 
-**No history** means Loadout found no matching records in the last 28 days. A zero in a shorter range can mean there was activity earlier. Missing or rotated logs, unrecognized formats, ambiguous names, moved documents and sessions that were never saved can all lower counts. The inspector warns when files are unreadable or exceed scan limits.
+**No history** means Loadout found no matching records in the last six months. A zero in a shorter range can mean there was activity earlier. Missing or rotated logs, unrecognized formats, ambiguous names, moved documents and sessions that were never saved can all lower counts. The inspector warns when files are unreadable or exceed scan limits.
 
 ### Local usage cache
 
 The desktop app indexes session files in the background. On macOS, the disposable index is in `~/Library/Caches/Loadout/Usage`. It stores timestamps, trigger types, file metadata and hashed identifiers for names, paths, sessions and requests. It does not store prompts, arguments, full paths or tool output. Treat the index as private because timing and activity patterns are still visible.
 
-Loadout reuses unchanged files, rechecks modified files and drops entries for missing files on refresh. If the private cache is unavailable, the scan runs in memory. Quit the app before clearing this cache. It rebuilds from the available sessions. Clearing it leaves **Change history** and the original sessions intact. The terminal `--report` reads the inventory only.
+Loadout automatically rebuilds older indexes that covered only 30 days. On refresh it reuses unchanged files, rechecks modified files and drops entries for missing files. If the private cache is unavailable, the scan runs in memory. Quit the app before clearing this cache. It rebuilds from the available sessions. Clearing it leaves **Change history** and the original sessions intact. The terminal `--report` reads the inventory only.
 
 ## Manage a skill
 

@@ -630,29 +630,29 @@ fn usage_clicks_open_the_right_skill_and_filter_both_maps_in_both_layouts() {
         assert!(rt.find("map-Project").is_some() && rt.find("map-Global").is_some());
         assert!(rt.find("week-labels").is_some());
         rt.click("day-Global-27");
-        assert_eq!(rt.state.usage.day, Some(27));
+        assert_eq!(rt.state.usage.selection.day, Some(27));
         assert!(rt.find("day-filter").is_some());
         rt.click("day-Project-27");
-        assert_eq!(rt.state.usage.day, None);
+        assert_eq!(rt.state.usage.selection.day, None);
         assert!(rt.find("day-filter").is_none());
         rt.click("day-Global-10");
         rt.click("days-7");
-        assert!(rt.find("day-Global-20").is_none());
-        assert!(rt.find("day-Project-21").is_some());
+        assert!(rt.find("day-Global-7").is_none());
+        assert!(rt.find("day-Project-6").is_some());
         assert!(rt.find("week-labels").is_none());
-        assert!(rt.state.usage.day.is_none());
+        assert!(rt.state.usage.selection.day.is_none());
         rt.click("days-14");
-        assert!(rt.find("day-Global-13").is_none());
-        assert!(rt.find("day-Project-14").is_some());
+        assert!(rt.find("day-Global-14").is_none());
+        assert!(rt.find("day-Project-13").is_some());
         assert!(rt.find("week-labels").is_some());
         rt.click("days-28");
         rt.click("day-Project-0");
         rt.click("clear-day");
-        assert!(rt.state.usage.day.is_none());
+        assert!(rt.state.usage.selection.day.is_none());
         rt.click("day-Project-5");
         press(&mut rt, Key::Down);
         assert_eq!(selected(&rt.state).name, "changelog");
-        assert!(rt.state.usage.day.is_none());
+        assert!(rt.state.usage.selection.day.is_none());
         assert_eq!(rt.state.tab, Tab::Usage);
         rt.click("tab-Details");
         rt.click("nav-Setting");
@@ -680,12 +680,12 @@ fn usage_follows_shared_skill_across_harnesses_and_global_view() {
     rt.click("harness-1");
     assert_eq!(selected(&rt.state).name, "code-review");
     assert_eq!(rt.state.tab, Tab::Usage);
-    assert_eq!(rt.state.usage.day, Some(27));
+    assert_eq!(rt.state.usage.selection.day, Some(27));
     assert_eq!(rt.state.query.text, "code-review");
     assert_eq!(usage_totals(&rt.state), (9, 22));
     rt.click("harness-2");
     assert_eq!(usage_totals(&rt.state), (9, 23));
-    assert_eq!(rt.state.usage.day, Some(27));
+    assert_eq!(rt.state.usage.selection.day, Some(27));
     rt.click("harness-0");
     assert_eq!(usage_totals(&rt.state), (18, 45));
     rt.click("scope");
@@ -746,6 +746,99 @@ fn usage_paging_restarts_on_day_and_period_changes() {
     rt.click("events-older");
     rt.click("days-7");
     assert!(rt.find("events-page-0").is_some());
+}
+
+#[cfg(unix)]
+#[test]
+fn long_ranges_drill_down_from_weeks_to_days_and_keep_both_harnesses_in_sync() {
+    for size in [SMALL, DEFAULT] {
+        let mut rt = fixture(size);
+        find(&mut rt, "code-review");
+        let i = rt.state.results()[0];
+        rt.click("months-3");
+        rt.click(&format!("usage-{i}"));
+        let three = usage_totals(&rt.state);
+        assert!(three.0 > 18 && three.1 > 45);
+        assert!(rt.find("week-Global-13").is_some());
+        assert!(rt.find("week-Global-14").is_none());
+        assert!(rt.find("week-days").is_none());
+        rt.click("week-Global-13");
+        assert!(rt.find("week-days").is_some());
+        assert!(rt.find("week-filter").is_some());
+        assert_eq!(rt.state.usage.selection.week, Some(13));
+        rt.click("months-6");
+        assert!(rt.state.usage.selection.week.is_none());
+        assert!(rt.find("week-days").is_none());
+        let six = usage_totals(&rt.state);
+        assert!(six.0 > three.0 && six.1 > three.1);
+        let usage = rt.elements().into_iter().find(|e| e.key == Some(format!("usage-{i}"))).unwrap();
+        let summary = usage.accessible_name.unwrap();
+        assert!(
+            summary.contains(&format!("Project {}", six.0)) && summary.contains(&format!("Global {}", six.1))
+        );
+        rt.click("week-Project-27");
+        let has_events = |rt: &Runtime<State>, n| {
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref().is_some_and(|s| s.ends_with(&format!("·  {n} events"))))
+        };
+        assert!(has_events(&rt, 17));
+        let last = rt.state.usage.calendar(i, rt.state.peer(i)).global.len() - 1;
+        assert!(rt.find(&format!("day-Project-{}", last - 7)).is_none());
+        rt.click(&format!("day-Global-{last}"));
+        assert!(has_events(&rt, 4));
+        assert_eq!(usage_totals(&rt.state), six);
+        rt.click("harness-1");
+        assert_eq!(rt.state.usage.selection.day, Some(last));
+        assert_eq!(rt.state.usage.selection.week, Some(27));
+        assert!(has_events(&rt, 2));
+        rt.click("harness-2");
+        assert!(has_events(&rt, 2));
+        rt.click("harness-0");
+        assert!(has_events(&rt, 4));
+        rt.click(&format!("day-Project-{last}"));
+        assert!(has_events(&rt, 17));
+        rt.click("clear-day");
+        assert!(rt.find("week-days").is_none());
+        assert!(rt.state.usage.selection.week.is_none());
+        rt.click("week-Global-27");
+        rt.click("days-28");
+        assert!(rt.find("week-filter").is_none());
+        assert!(rt.find("week-days").is_none());
+        assert_eq!(usage_totals(&rt.state), (18, 45));
+    }
+}
+
+#[test]
+fn first_partial_week_and_inferred_reads_are_scoped_to_the_active_window() {
+    let mut rt = fixture(DEFAULT);
+    find(&mut rt, "triage");
+    rt.click("months-6");
+    rt.click("tab-Usage");
+    assert_eq!(usage_totals(&rt.state), (0, 0));
+    rt.click("include-reads");
+    let i = rt.state.results()[0];
+    let len = rt.state.usage.calendar(i, None).global.len();
+    let six = usage_totals(&rt.state);
+    assert!(six.1 > 3 && six.0 == six.1);
+    let first_week = 28 - len.div_ceil(7);
+    assert!(rt.find("week-Project-0").is_none());
+    rt.click(&format!("week-Project-{first_week}"));
+    let included = (len - 1) % 7 + 1;
+    for day in 0..7 {
+        assert_eq!(rt.find(&format!("day-Global-{day}")).is_some(), day < included);
+    }
+    rt.click("day-Global-0");
+    assert_eq!(rt.state.usage.selection.day, Some(0));
+    rt.click("months-3");
+    assert!(rt.state.usage.selection.day.is_none() && rt.state.usage.selection.week.is_none());
+    let three = usage_totals(&rt.state);
+    assert!(three.1 > 3 && three.1 < six.1);
+    rt.click("days-28");
+    assert_eq!(usage_totals(&rt.state), (3, 3));
+    rt.click("usage-reads");
+    rt.click("months-6");
+    assert_eq!(usage_totals(&rt.state), (0, 0));
 }
 
 #[test]
