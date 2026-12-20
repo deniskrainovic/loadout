@@ -6,6 +6,8 @@
 
 Loadout is a native desktop app for **Claude Code** and **Codex**, built with Rust and [Rune](https://github.com/anomalyco/rune). Open a folder to see which skills, instructions and settings apply there, or switch to **Global** to inspect your personal and system configuration.
 
+[**Download for macOS · Apple Silicon**](https://github.com/deniskrainovic/agentworkspacerrr/releases/latest/download/Loadout-arm64.zip) · [Release notes and checksum](https://github.com/deniskrainovic/agentworkspacerrr/releases/latest)
+
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/workspace-light.png">
   <img src="assets/workspace.png" alt="Loadout’s Orbit demo with a pixel icon, invocation badge and project and global activity maps for each skill.">
@@ -16,9 +18,25 @@ Loadout is a native desktop app for **Claude Code** and **Codex**, built with Ru
 - **Trace a setting to its source.** Check which file supplied it, what overrides it and which settings the project inherits.
 - **Undo changes.** Disable a skill, remove it from one or both tools, or restore a previous setting from **Change history**.
 
+## Install on macOS
+
+On an Apple Silicon Mac, unzip `Loadout-arm64.zip` and drag `Loadout.app` to Applications. The download uses an ad-hoc signature and has no Apple notarization. If macOS blocks it, you can [build the app from source](#build-the-macos-app).
+
+To verify the archive, download `Loadout-arm64.zip.sha256` from the same release and run this command in the folder containing both files.
+
+```sh
+shasum -a 256 -c Loadout-arm64.zip.sha256
+```
+
 ## Try the demo
 
-On macOS, install a current stable Rust toolchain and the Xcode Command Line Tools. Start the demo from the repository root.
+With the app in Applications, launch the demo from Terminal.
+
+```sh
+open -n /Applications/Loadout.app --args --demo
+```
+
+To try it from source, install a current stable Rust toolchain and the Xcode Command Line Tools. Start the demo from the repository root.
 
 ```sh
 cargo run --locked --release -- --demo
@@ -67,7 +85,7 @@ On macOS, backups stay in `~/Library/Application Support/Loadout/History` until 
 
 ## Build the macOS app
 
-The packaging script requires Python 3 and the macOS command-line tools. It creates `dist/Loadout.app` and a ZIP for the current CPU. The local build is ad-hoc signed and has been tested on Apple Silicon. It is not notarized.
+The packaging script requires a current stable Rust toolchain, Python 3 and the Xcode Command Line Tools. It creates `dist/Loadout.app`, a ZIP for the current CPU and a SHA-256 checksum. The local build is ad-hoc signed and has been tested on Apple Silicon.
 
 ```sh
 ./scripts/package-macos.sh

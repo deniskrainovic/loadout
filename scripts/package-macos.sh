@@ -7,7 +7,9 @@ if [[ "$(uname -s)" != Darwin ]]; then
     exit 1
 fi
 
-cargo build --locked --release --bin loadout
+# Keep the build machine's home directory out of Rust source locations.
+cargo build --locked --release --bin loadout \
+    --config "build.rustflags=[\"--remap-path-prefix=$HOME=~\"]"
 mkdir -p dist
 stage="$(mktemp -d "$PWD/dist/.loadout-build.XXXXXXXX")"
 trap 'rm -rf "$stage"' EXIT
@@ -17,6 +19,11 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$icons"
 cp packaging/Info.plist "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 binary="${CARGO_TARGET_DIR:-target}/release/loadout"
+version="$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
+if [[ "$("$binary" --version)" != "Loadout $version" ]]; then
+    echo "The binary version and macOS bundle version must match." >&2
+    exit 1
+fi
 install -m 755 "$binary" "$app/Contents/MacOS/loadout"
 
 # Use a simpler pack at 16 and 32 physical pixels. For builds outside the
@@ -38,7 +45,8 @@ python3 scripts/bundle-notices.py >"$app/Contents/Resources/ThirdPartyNotices.tx
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --strict --verbose=2 "$app"
 archive="Loadout-$(uname -m).zip"
-ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/$archive"
+ditto -c -k --norsrc --noextattr --keepParent "$app" "$stage/$archive"
+(cd "$stage" && shasum -a 256 "$archive" > "$archive.sha256")
 # Replace only a previous local build of this specific app.
 dest="dist/Loadout.app"
 if [[ -e "$dest" ]]; then
@@ -50,4 +58,5 @@ if [[ -e "$dest" ]]; then
 fi
 mv "$app" "$dest"
 mv "$stage/$archive" "dist/$archive"
-printf 'Built %s\nBuilt %s\n' "$dest" "dist/$archive"
+mv "$stage/$archive.sha256" "dist/$archive.sha256"
+printf 'Built %s\n' "$dest" "dist/$archive" "dist/$archive.sha256"
