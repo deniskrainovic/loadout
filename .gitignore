@@ -1,0 +1,21 @@
+# Rust and macOS build output
+/target/
+/dist/
+*.rs.bk
+__pycache__/
+.DS_Store
+._*
+
+# Local environment and per-user settings
+.env
+.env.*
+!.env.example
+**/.claude/settings.local.json
+CLAUDE.local.md
+**/.codex/auth.json
+**/.cargo/credentials
+**/.cargo/credentials.toml
+
+# Recovery data when using a project directory as a test home
+.loadout-history/
+.atlas-history/

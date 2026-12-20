@@ -1,4 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#c026d3"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">A</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Loadout</title>
+  <defs>
+    <linearGradient id="frame" x1="0%" y1="0%" x2="95%" y2="100%">
+      <stop stop-color="#565462"/><stop offset=".46" stop-color="#292936"/><stop offset="1" stop-color="#151520"/>
+    </linearGradient>
+    <linearGradient id="surface" x1="50%" y1="0%" x2="51%" y2="100%">
+      <stop stop-color="#383748"/><stop offset=".65" stop-color="#222230"/><stop offset="1" stop-color="#171720"/>
+    </linearGradient>
+    <linearGradient id="top" x1="15%" y1="25%" x2="87%" y2="83%">
+      <stop stop-color="#fff"/><stop offset=".37" stop-color="#e6e1ff"/><stop offset="1" stop-color="#b1a2ff"/>
+    </linearGradient>
+    <linearGradient id="middle" x1="0%" y1="10%" x2="100%" y2="60%">
+      <stop stop-color="#abaaFF"/><stop offset=".65" stop-color="#907aff"/><stop offset="1" stop-color="#b7aaff"/>
+    </linearGradient>
+    <linearGradient id="bottom" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop stop-color="#5745d9"/><stop offset=".45" stop-color="#7665ff"/><stop offset="1" stop-color="#8378ff"/>
+    </linearGradient>
+    <path id="layer" d="M253 365Q227 350 253 335L474 218Q512 198 550 218L771 335Q797 350 771 365L550 482Q512 502 474 482Z"/>
+  </defs>
+  <rect x="99" y="106" width="826" height="826" rx="191" fill="#121224" opacity=".13"/>
+  <rect x="100" y="99" width="824" height="824" rx="189" fill="url(#frame)"/>
+  <rect x="105" y="104" width="814" height="814" rx="184" fill="url(#surface)"/>
+  <g transform="translate(0 26)">
+    <use href="#layer" y="309" fill="#121123" opacity=".58"/>
+    <use href="#layer" y="291" fill="#4432b3"/>
+    <use href="#layer" y="274" fill="url(#bottom)"/>
+    <use href="#layer" y="165" fill="#4432b3" opacity=".5"/>
+    <use href="#layer" y="154" fill="#6251dd"/>
+    <use href="#layer" y="137" fill="url(#middle)"/>
+    <use href="#layer" y="29" fill="#4a35c8" opacity=".4"/>
+    <use href="#layer" y="17" fill="#8979fa"/>
+    <use href="#layer" fill="url(#top)"/>
+    <path d="M514 263C527 320 547 334 612 349C547 362 527 378 514 435C499 378 479 362 414 349C479 334 499 320 514 263Z" fill="#7460ec"/>
+  </g>
 </svg>

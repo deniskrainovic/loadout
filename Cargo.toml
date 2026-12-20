@@ -1,0 +1,34 @@
+[package]
+name = "loadout"
+version = "0.1.2"
+edition = "2024"
+description = "Inspect Claude Code and Codex workspaces with a native Rune interface."
+default-run = "loadout"
+
+# Keep the scanner's existing Rust import path for callers.
+[lib]
+name = "agent_workspace"
+
+[dependencies]
+anyhow = "1"
+blake3 = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+dirs = "6"
+globset = "0.4"
+jsonc-parser = { version = "0.34", features = ["cst"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "c736315a1a3552d199e91c5dae13bc91cba8a993", features = ["native-file-dialog"] }
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "c736315a1a3552d199e91c5dae13bc91cba8a993", features = ["slim-web-icons"] }
+rustix = { version = "1", features = ["fs", "process"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml_ng = "0.10"
+tempfile = "3"
+toml = "1"
+toml_edit = "0.25"
+walkdir = "2"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = "debuginfo"
