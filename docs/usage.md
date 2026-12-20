@@ -10,7 +10,9 @@ If you started with `--demo`, quit and restart without that flag to open your ow
 
 ## Find a definition
 
-Choose **Claude Code**, **Codex** or **All harnesses**. The sidebar separates skills, settings, instructions, rules, agents, commands, hooks, MCP servers, plugins, output styles and config files.
+Choose **Claude Code**, **Codex** or **All harnesses**. The **Inventory** sidebar separates skills, settings, instructions, rules, agents, commands, hooks, MCP servers, plugins, output styles and config files.
+
+Loadout gives each skill a pixel-art icon based on its name. The same icon appears in the list, the **Details** scene and recovery. Read the Claude Code and Codex logos to see which tools found a skill, and its invocation badge to see who can run it. The sun or moon in the toolbar switches between light and dark for the current session.
 
 - Search by name, description, scope or source path. You can paste a skill name with its leading `/` or `$`. **Filter** narrows the view to a scope, linked sources, invalid files or unavailable entries.
 - In **Skills**, choose **User + agent**, **User only** or **Agent only**. In the demo, compare **deploy-preview** with **database-migrate**. Both require explicit invocation. Claude Code records the restriction in the skill itself. Codex uses the adjacent `agents/openai.yaml`, visible in **Metadata**.

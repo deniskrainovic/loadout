@@ -35,10 +35,9 @@ pub fn history(s: &State, t: Theme, width: f32) -> El {
         col().key("history-detail").w(width).h_full().min_h(0.).fill(t.panel).padding(25.).gap(14.);
     if rows.is_empty() {
         let empty = s.history.is_empty();
-        list =
-            list.child(col().w_full().pt(95.).gap(14.).center().child(glyph(&HISTORY, 36., t.muted)).child(
-                label(if empty { "No changes to undo" } else { "No matching changes" }, 16., 580., t.text),
-            ));
+        list = list.child(col().w_full().pt(95.).gap(14.).center().child(art::Gear::Chest.draw(48.)).child(
+            label(if empty { "No changes to undo" } else { "No matching changes" }, 16., 580., t.text),
+        ));
         let note = if empty {
             "Removed files and previous settings stay here until you restore them. Undo checks for newer edits first."
         } else {
@@ -85,6 +84,7 @@ pub fn history(s: &State, t: Theme, width: f32) -> El {
                         .px(12.)
                         .gap(12.)
                         .fill(if active { t.selected } else { Color::TRANSPARENT })
+                        .border(1., if active { t.accent.alpha(0.52) } else { Color::TRANSPARENT })
                         .on_press(move |s: &mut State, tx: &mut Tx| {
                             s.selected_history = Some(id.clone());
                             tx.scroll_to_instant("history-detail", 0., 0.);
@@ -119,8 +119,8 @@ pub fn history(s: &State, t: Theme, width: f32) -> El {
         let id = selected.id.clone();
         detail = detail
             .child(heading("Recovery", t))
-            .child(if selected.is_group() {
-                both_providers(t, 32., t.panel)
+            .child(if selected.kind == Kind::Skill {
+                art::Gear::skill(&selected.primary.title).draw(48.)
             } else {
                 provider_tile(selected.primary.harness, 42., t)
             })
@@ -227,6 +227,7 @@ pub fn sources(s: &State, t: Theme) -> El {
         .h(74.)
         .center_y()
         .gap(12.)
+        .child(art::Gear::Map.draw(32.))
         .child(label("Load paths", 23., 610., t.text))
         .child(spacer())
         .child(

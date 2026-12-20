@@ -1,3 +1,4 @@
+mod art;
 mod browser;
 pub(crate) mod demo;
 mod detail;
@@ -783,7 +784,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .h_full()
             .center()
             .gap(13.)
-            .child(glyph(&BRAND, 42., t.accent))
+            .child(art::Gear::Pack.draw(48.))
             .child(label("Reading workspace…", 16., 580., t.text))
             .child(label("Checking Claude Code and Codex files", 12.5, 440., t.sub)),
         Page::Library(_) | Page::Contents => row()
@@ -850,6 +851,7 @@ pub fn run(
 ) -> Result<()> {
     let background = demo.is_none() && args.is_empty();
     let state = State::new(paths, folder, demo, background)?;
+    art::set_window_icon();
     app(state).args(args).run();
     Ok(())
 }

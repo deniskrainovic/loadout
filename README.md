@@ -6,7 +6,10 @@
 
 Loadout is a native desktop app for **Claude Code** and **Codex**, built with Rust and [Rune](https://github.com/anomalyco/rune). Open a folder to see which skills, instructions and settings apply there, or switch to **Global** to inspect your personal and system configuration.
 
-![The Orbit demo in Loadout, with skills grouped by scope and labeled by who can invoke them](assets/workspace.png)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/workspace-light.png">
+  <img src="assets/workspace.png" alt="Loadout’s Orbit demo with pixel art for each skill, invocation labels and the selected skill’s source and permissions.">
+</picture>
 
 - **See who can run a skill.** Filter by **User + agent**, **User only** or **Agent only**.
 - **Trace a setting to its source.** Check which file supplied it, what overrides it and which settings the project inherits.
@@ -66,8 +69,9 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-The tests use temporary homes and Rune's headless runtime. You can also regenerate the screenshot from the demo with a debug build.
+The tests use temporary homes and Rune's headless runtime. You can regenerate both screenshots from the demo with a debug build.
 
 ```sh
 cargo run --locked -- --demo --theme dark --scale 2 --snap assets/workspace.png
+cargo run --locked -- --demo --theme light --scale 2 --snap assets/workspace-light.png
 ```

@@ -1,6 +1,6 @@
 [package]
 name = "loadout"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 description = "Inspect Claude Code and Codex workspaces with a native Rune interface."
 default-run = "loadout"

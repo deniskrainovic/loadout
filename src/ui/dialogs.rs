@@ -233,7 +233,7 @@ fn availability(s: &State, t: Theme, index: usize, selected: Mode) -> El {
     };
     let item = &s.inventory.items[index];
     let mut body = col().w_full().gap(13.).child(
-        row().w_full().center_y().gap(10.).child(provider_tile(item.harness, 35., t)).child(
+        row().w_full().center_y().gap(10.).child(art::slot(item, t, false, false)).child(
             col()
                 .grow(1.)
                 .min_w(0.)
@@ -427,9 +427,10 @@ pub fn primary(t: Theme, key: &str, name: &str) -> El {
         .h(33.)
         .px(14.)
         .center()
-        .fill(Color::srgb(0x6559db))
-        .hover_fill(Color::srgb(0x5749ca))
-        .child(label(name, 12.5, 550., Color::WHITE))
+        .fill(t.gold)
+        .hover_fill(t.gold_hover)
+        .press_fill(t.gold)
+        .child(label(name, 12.5, 630., t.on_gold))
 }
 
 fn workspace(s: &State, t: Theme) -> El {
@@ -571,7 +572,7 @@ pub(super) fn notice(t: Theme, n: &Notice, width: f32, height: f32) -> El {
 
 pub fn drop_zone(t: Theme) -> El {
     el().absolute(0., 0.).w_full().h_full().fill(t.bg.alpha(0.9)).center().child(
-        col().center().gap(14.).child(glyph(&FOLDER, 44., t.accent)).child(label(
+        col().center().gap(14.).child(art::Gear::Pack.draw(64.)).child(label(
             "Open this workspace",
             19.,
             600.,

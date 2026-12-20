@@ -17,6 +17,12 @@ pub struct Theme {
     pub hover: Color,
     pub selected: Color,
     pub accent: Color,
+    pub gold: Color,
+    pub gold_hover: Color,
+    pub on_gold: Color,
+    pub slot: Color,
+    pub slot_active: Color,
+    pub purple: Color,
     pub text: Color,
     pub sub: Color,
     pub muted: Color,
@@ -31,24 +37,30 @@ impl Theme {
         let p = |day, night| Color::srgb(if dark { night } else { day });
         Self {
             dark,
-            bg: p(0xffffff, 0x191a1e),
-            side: p(0xf6f7f9, 0x141519),
-            panel: p(0xfcfcfd, 0x1d1e23),
-            raised: p(0xffffff, 0x25262c),
-            inset: p(0xf1f2f5, 0x15161a),
-            line: p(0xe5e6eb, 0x2d2e35),
-            border: p(0xdcdde5, 0x393b44),
-            hover: p(0xebecf1, 0x25262e),
-            selected: p(0xeeedff, 0x302e4d),
-            accent: p(0x5b50d7, 0xaca4ff),
-            text: p(0x20212b, 0xf0f0f3),
-            sub: p(0x535867, 0xb7b9c5),
-            muted: p(0x747987, 0x969aa9),
-            orange: p(0xd26439, 0xf19368),
-            blue: p(0x3369c3, 0x86b9ff),
-            green: p(0x12775e, 0x76d7ac),
-            red: p(0xc03c44, 0xff8588),
-            yellow: p(0xa5660c, 0xedbe6b),
+            bg: p(0xfffcf6, 0x111726),
+            side: p(0xf5f0e5, 0x0d1220),
+            panel: p(0xfaf7ef, 0x151c2d),
+            raised: p(0xfffefa, 0x202a40),
+            inset: p(0xf1ebdf, 0x0f1524),
+            line: p(0xe2dbcd, 0x28324a),
+            border: p(0xd3c9b8, 0x374460),
+            hover: p(0xeee7d9, 0x1e283e),
+            selected: p(0xffefc6, 0x342e28),
+            accent: p(0x884a09, 0xffce76),
+            gold: Color::srgb(0xffc460),
+            gold_hover: Color::srgb(0xffd686),
+            on_gold: Color::srgb(0x332008),
+            slot: p(0xf2ecdf, 0x1c263c),
+            slot_active: p(0xffdf8f, 0x483a26),
+            text: p(0x252633, 0xf5f4f3),
+            sub: p(0x494958, 0xc3cde0),
+            muted: p(0x65615b, 0x9caac3),
+            orange: p(0xc85529, 0xff9666),
+            blue: p(0x255eac, 0x85c3ff),
+            green: p(0x076547, 0x73e2b5),
+            red: p(0xb22a3e, 0xff8394),
+            yellow: p(0x864607, 0xffca72),
+            purple: p(0x6f3caa, 0xc8a4ff),
         }
     }
     pub fn color(self, h: Harness) -> Color {
@@ -70,9 +82,13 @@ impl Theme {
         match inv {
             Invocation::Both => self.green,
             Invocation::User => self.yellow,
-            Invocation::Agent => self.accent,
+            Invocation::Agent => self.purple,
             Invocation::Neither => self.muted,
         }
+    }
+    // Keep small text on the same background even inside a highlighted row.
+    pub fn badge_fill(self, ink: Color) -> Color {
+        self.bg.mix(ink, if self.dark { 0.035 } else { 0.12 })
     }
 }
 
@@ -92,7 +108,7 @@ pub fn mono(value: impl Into<String>, size: f32, color: Color) -> El {
     text(value.into()).font(font(size, 450.).mono().lh(size * 1.52)).color(color)
 }
 pub fn heading(value: &str, t: Theme) -> El {
-    text(value.to_uppercase()).font(font(10.5, 600.).tracking(0.85)).color(t.muted)
+    text(value.to_uppercase()).font(font(11., 600.).mono().tracking(1.05)).color(t.muted)
 }
 pub fn paragraph(value: impl Into<String>, t: Theme) -> El {
     text(value.into()).font(font(13., 400.).lh(20.)).color(t.sub).w_full().wrap().selectable(true)
@@ -141,7 +157,7 @@ pub fn control(t: Theme, key: impl Into<String>, name: impl Into<String>) -> El 
         .focusable(true)
         .center_y()
         .cursor(Cursor::Pointer)
-        .radius(7.)
+        .radius(5.)
         .hover_fill(t.hover)
         .press_fill(t.border)
         .focus_border(t.accent)
@@ -162,43 +178,47 @@ pub fn button(t: Theme, key: &str, name: &str, g: &'static Icon) -> El {
 }
 pub fn status_pill(t: Theme, status: Status) -> El {
     let c = t.status(status);
-    row()
-        .center_y()
-        .gap(6.)
-        .h(22.)
-        .px(8.)
-        .radius(11.)
-        .fill(c.alpha(if t.dark { 0.10 } else { 0.08 }))
-        .child(dot(c, 6.))
-        .child(label(status.label(), 11., 500., c))
+    row().center_y().gap(6.).h(22.).px(8.).radius(4.).fill(t.badge_fill(c)).child(dot(c, 6.)).child(label(
+        status.label(),
+        11.,
+        500.,
+        c,
+    ))
 }
 pub fn badge(t: Theme, inv: Invocation) -> El {
     let color = t.access(inv);
-    row()
-        .h(23.)
-        .px(8.)
-        .gap(5.)
-        .center_y()
-        .radius(6.)
-        .fill(color.alpha(if t.dark { 0.09 } else { 0.075 }))
-        .child(label(inv.label(), 11.5, 500., color))
+    row().h(23.).px(8.).gap(5.).center_y().radius(4.).fill(t.badge_fill(color)).child(label(
+        inv.label(),
+        11.5,
+        500.,
+        color,
+    ))
 }
 
-pub fn kind_icon(k: Kind) -> &'static Icon {
-    match k {
-        Kind::Skill => &SPARK,
-        Kind::Setting => &SLIDERS,
-        Kind::Instruction => &BOOK,
-        Kind::Rule => &SHIELD,
-        Kind::Agent => &BOT,
-        Kind::Hook => &HOOK,
-        Kind::Server => &ic::MCP,
-        Kind::Plugin => &PUZZLE,
-        Kind::Style => &PALETTE,
-        Kind::Config => &FILE,
-        Kind::Command => &SQUARE_TERMINAL,
+pub fn access_icon(who: Invocation) -> &'static Icon {
+    static PARTY: Icon = Icon {
+        name: "loadout-party",
+        view: 12.,
+        body: r#"<path fill="currentColor" d="M2 1H5V2H6V5H5V6H2V5H1V2H2ZM1 7H6V8H7V11H0V8H1ZM8 2H11V3H12V6H11V7H8V6H7V3H8ZM8 8H11V9H12V11H8Z"/>"#,
+    };
+    static USER: Icon = Icon {
+        name: "loadout-player",
+        view: 12.,
+        body: r#"<path fill="currentColor" d="M4 0H8V1H9V5H8V6H4V5H3V1H4ZM3 7H9V8H11V12H1V8H3Z"/>"#,
+    };
+    static AGENT: Icon = Icon {
+        name: "loadout-agent",
+        view: 12.,
+        body: r#"<path fill="currentColor" fill-rule="evenodd" d="M5 0H7V3H10V4H11V6H12V9H11V10H10V11H2V10H1V9H0V6H1V4H2V3H5ZM3 5V8H5V5ZM7 5V8H9V5Z"/>"#,
+    };
+    match who {
+        Invocation::Both => &PARTY,
+        Invocation::User => &USER,
+        Invocation::Agent => &AGENT,
+        Invocation::Neither => &CLOSE,
     }
 }
+
 pub fn singular(k: Kind) -> &'static str {
     match k {
         Kind::Skill => "Skill",
@@ -229,26 +249,11 @@ macro_rules! stroke {
         };
     };
 }
-stroke!(SPARK, "M11 3L13.5 10 20.5 12.5 13.5 15 11 22 8.5 15 1.5 12.5 8.5 10ZM19 2V7M16.5 4.5H21.5");
 stroke!(LAYERS, "M2 7L12 2 22 7 12 12 2 7ZM2 12L12 17 22 12M2 17L12 22 22 17");
-stroke!(PERSON, "M16 7A4 4 0 1 1 8 7A4 4 0 1 1 16 7ZM4 21V19C4 15 7 14 12 14S20 15 20 19V21");
-stroke!(
-    BOT,
-    "M12 3V7M10 3H12M6 7H18Q21 7 21 10V17Q21 20 18 20H6Q3 20 3 17V10Q3 7 6 7ZM1 12V15M23 12V15M8.5 12V15M15.5 12V15"
-);
-stroke!(HOOK, "M12 2A3 3 0 1 1 12 8A3 3 0 1 1 12 2ZM12 8V16A5.5 5.5 0 1 0 23 16V13L19 16M2 11H11M5 15H8");
-stroke!(SHIELD, "M12 2C15 4 18 5 21 5V11Q21 18 12 22Q3 18 3 11V5Q8 4 12 2ZM8.5 12L11 14.5 16 9.5");
-stroke!(BOOK, "M12 6C9 4 5 3.5 2 4.5V19C5 18 9 18.5 12 20C15 18.5 19 18 22 19V4.5C19 3.5 15 4 12 6ZM12 6V20");
 stroke!(FILE, "M5 4Q5 2 7 2H14L20 8V20Q20 22 18 22H7Q5 22 5 20ZM14 2V8H20M9 13H16M9 17H14");
 stroke!(
     SLIDERS,
     "M3 5H8M12 5H21M3 12H14M18 12H21M3 19H6M10 19H21M12 5A2 2 0 1 1 8 5A2 2 0 1 1 12 5M18 12A2 2 0 1 1 14 12A2 2 0 1 1 18 12M10 19A2 2 0 1 1 6 19A2 2 0 1 1 10 19"
-);
-stroke!(SQUARE_TERMINAL, "M5 4H19Q22 4 22 7V17Q22 20 19 20H5Q2 20 2 17V7Q2 4 5 4ZM6 9L9 12 6 15M12 15H17");
-stroke!(PUZZLE, "M3 4H9C8 0 16 0 15 4H20V9C24 8 24 16 20 15V20H15C16 16 8 16 9 20H3V15C7 16 7 8 3 9Z");
-stroke!(
-    PALETTE,
-    "M12 2A10 10 0 1 0 12 22H13C14 22 15 21 14 19S14 15 17 15H19C21 15 22 13 22 11Q21 3 12 2ZM7 9H7.2M12 6H12.2M17 9H17.2M6 14H6.2"
 );
 stroke!(HISTORY, "M3 5V10H8M3 10A9.2 9.2 0 1 1 4 17M12 7V12L16 14");
 stroke!(
@@ -285,9 +290,4 @@ stroke!(
     "M5 10H19Q20 10 20 12V19Q20 21 18 21H6Q4 21 4 19V12Q4 10 5 10ZM7 10V7A5 5 0 1 1 17 7V10M12 14V17"
 );
 stroke!(WARN, "M10.5 4Q12 1 13.5 4L22 19Q23 21 20 21H4Q1 21 2 19ZM12 9V13M12 17H12.1");
-pub static BRAND: Icon = Icon {
-    name: "loadout-mark",
-    view: 32.,
-    body: r##"<path d="M2 21L16 14L30 21L16 28Z" fill="#6F61E9"/><path d="M2 15L16 8L30 15L16 22Z" fill="#9A8AFF"/><path d="M2 9L16 2L30 9L16 16Z" fill="#C5BCFF"/><path d="M2 9L16 16L16 19L2 12Z" fill="#7967F2"/><path d="M16 16L30 9L30 12L16 19Z" fill="#9B8BFF"/><path d="M16 5L17 8L21 9L17 10L16 13L15 10L11 9L15 8Z" fill="#6A57E0"/>"##,
-};
 stroke!(BACK, "M19 12H5M11 5L4 12L11 19");

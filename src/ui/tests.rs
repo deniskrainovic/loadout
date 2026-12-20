@@ -34,6 +34,60 @@ fn finish_scan(rt: &mut Runtime<State>) {
 }
 
 #[test]
+fn inventory_art_follows_selection_and_leaves_source_and_metadata_clear() {
+    for window in [SMALL, DEFAULT] {
+        let mut rt = fixture(window);
+        assert!(rt.find("equipment").is_some());
+        assert_eq!(art::Gear::for_item(selected(&rt.state)), art::Gear::Shield);
+        rt.click("access-2");
+        let before = selected(&rt.state).source.clone();
+        assert_eq!(art::Gear::for_item(selected(&rt.state)), art::Gear::Crystal);
+        rt.click("appearance");
+        assert_eq!(rt.state.appearance, Some(false));
+        assert_eq!(selected(&rt.state).source, before);
+        assert!(rt.find("equipment").is_some());
+        for key in ["tab-Metadata", "tab-Source"] {
+            rt.click(key);
+            assert!(rt.find("equipment").is_none());
+            assert!(rt.find("copy-source").is_some());
+        }
+        rt.click("tab-Details");
+        rt.click("appearance");
+        assert_eq!(rt.state.appearance, Some(true));
+        assert!(rt.find("equipment").is_some());
+        assert_eq!(selected(&rt.state).source, before);
+        rt.click("nav-Setting");
+        assert!(rt.find("equipment").is_none());
+        assert!(rt.state.history.is_empty());
+    }
+}
+
+#[test]
+fn inventory_labels_and_badges_have_readable_contrast_in_both_themes() {
+    fn check(ink: Color, paper: Color) {
+        let a = ink.luminance() + 0.05;
+        let b = paper.luminance() + 0.05;
+        let ratio = a.max(b) / a.min(b);
+        assert!(ratio >= 4.5, "{} on {} has contrast {ratio:.2}", ink.hex(), paper.hex());
+    }
+    for dark in [false, true] {
+        let t = Theme::new(dark);
+        for paper in [t.bg, t.side, t.panel, t.inset, t.raised, t.selected, t.hover] {
+            for ink in [t.text, t.sub, t.muted, t.accent, t.red, t.blue, t.green, t.yellow, t.purple] {
+                check(ink, paper);
+            }
+        }
+        for ink in
+            Status::ALL.iter().map(|&v| t.status(v)).chain(Invocation::ALL.iter().map(|&v| t.access(v)))
+        {
+            check(ink, t.badge_fill(ink));
+        }
+        check(t.on_gold, t.gold);
+        check(t.on_gold, t.gold_hover);
+    }
+}
+
+#[test]
 fn open_folder_requests_a_native_directory_and_honors_cancel_and_selection() {
     // The headless driver can simulate a chooser without its desktop
     // implementation. Make dropping the native feature a compile error here.

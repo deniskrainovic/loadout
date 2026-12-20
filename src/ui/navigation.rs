@@ -3,13 +3,19 @@ use super::*;
 pub fn titlebar(s: &State, t: Theme, side: f32, insets: rune::ChromeInsets, width: f32) -> El {
     let leading = insets.leading.max(12.);
     let brand_width = if s.sidebar { side } else { leading + 42. };
-    let mut brand = row().h_full().w(brand_width).pl(leading).pr(10.).center_y().gap(5.).window_drag();
+    let mut brand = row().h_full().w(brand_width).pl(leading).pr(10.).center_y().window_drag();
     if s.sidebar {
-        if brand_width - leading > 128. {
-            brand = brand.child(glyph(&BRAND, 22., t.accent));
+        let room = brand_width - leading;
+        let compact = room < 160.;
+        if room >= 124. {
+            brand = brand.child(art::Gear::Pack.draw(if compact { 24. } else { 32. }).mr(4.));
         }
         brand = brand
-            .child(label(APP_NAME, if side < 221. { 13. } else { 14. }, 600., t.text).truncate())
+            .child(if room >= 100. {
+                art::wordmark(t, compact)
+            } else {
+                label(APP_NAME, 13., 650., t.text).truncate()
+            })
             .child(spacer());
     }
     brand = brand.child(
@@ -81,7 +87,7 @@ pub fn titlebar(s: &State, t: Theme, side: f32, insets: rune::ChromeInsets, widt
             .pl(10.)
             .pr(6.)
             .center_y()
-            .radius(8.)
+            .radius(5.)
             .border(1., t.border)
             .fill(t.inset)
             .child(glyph(&SEARCH, 16., t.muted))
@@ -151,6 +157,7 @@ fn nav_row(t: Theme, key: &str, name: &str, g: El, selected: bool, height: f32, 
         .gap(10.)
         .checked(selected)
         .fill(if selected { t.selected } else { Color::TRANSPARENT })
+        .border(1., if selected { t.accent.alpha(0.36) } else { Color::TRANSPARENT })
         .hover_fill(if selected { t.selected } else { t.hover })
         .child(g)
         .child(
@@ -190,10 +197,10 @@ pub fn sidebar(s: &State, t: Theme, width: f32, height: f32) -> El {
         }
         top = top.child(nav);
     }
-    top = top.child(el().h(14.)).child(heading("Library", t).ml(11.).mb(6.));
+    top = top.child(el().h(14.)).child(heading("Inventory", t).ml(11.).mb(6.));
     for &kind in Kind::ALL {
         let selected = s.page == Page::Library(kind);
-        let g = glyph(kind_icon(kind), 17., if selected { t.accent } else { t.sub });
+        let g = art::Gear::category(kind).draw(16.);
         top = top.child(
             nav_row(t, &format!("nav-{kind:?}"), kind.label(), g, selected, rh, Some(s.count(kind)))
                 .on_press(move |s: &mut State, tx: &mut Tx| s.navigate(Page::Library(kind), tx)),

@@ -42,13 +42,22 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
         .center_y()
         .gap(9.)
         .child(
-            label(&page_title, 23., 620., t.text)
+            label(&page_title, 24., 660., t.text)
                 .role("heading")
                 .level(1)
                 .truncate_middle()
                 .help_when_truncated(&page_title),
         )
-        .child(row().h(21.).px(7.).radius(6.).fill(t.inset).center().child(label(count, 12., 550., t.sub)))
+        .child(
+            row()
+                .h(21.)
+                .px(7.)
+                .radius(4.)
+                .fill(t.raised)
+                .border(1., t.line)
+                .center()
+                .child(mono(count, 11., t.sub)),
+        )
         .child(spacer())
         .child(filter);
     let mut header = col().w_full().pt(20.).pb(15.).px(if narrow { 14. } else { 22. }).gap(15.).child(head);
@@ -73,9 +82,9 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
                 .gap(5.)
                 .h(29.)
                 .px(if narrow { 7. } else { 10. })
-                .radius(6.)
-                .fill(if active { t.selected } else { Color::TRANSPARENT })
-                .hover_fill(if active { t.selected } else { t.hover })
+                .radius(4.)
+                .fill(if active { t.gold } else { Color::TRANSPARENT })
+                .hover_fill(if active { t.gold_hover } else { t.hover })
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     s.filters.access = choice;
                     s.collapsed.clear();
@@ -84,13 +93,13 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
             if let Some(inv) = choice
                 && width > 500.
             {
-                btn = btn.child(dot(t.access(inv), 6.));
+                btn = btn.child(glyph(access_icon(inv), 12., if active { t.on_gold } else { t.access(inv) }));
             }
             access = access.child(btn.child(label(
                 title,
                 if narrow { 11. } else { 12. },
                 if active { 600. } else { 480. },
-                if active { t.accent } else { t.sub },
+                if active { t.on_gold } else { t.sub },
             )));
         }
         header = header.child(access);
@@ -119,17 +128,13 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
                 .gap(12.)
                 .pt(104.)
                 .px(16.)
-                .child(glyph(
-                    if filtered {
-                        &SEARCH
-                    } else if let Page::Library(kind) = s.page {
-                        kind_icon(kind)
-                    } else {
-                        &FILE
-                    },
-                    34.,
-                    t.muted,
-                ))
+                .child(if filtered {
+                    art::Gear::Lens.draw(48.)
+                } else if let Page::Library(kind) = s.page {
+                    art::Gear::category(kind).draw(48.)
+                } else {
+                    art::Gear::Chest.draw(48.)
+                })
                 .child(label(txt, 16., 600., t.text).truncate())
                 .child(primary),
         );
@@ -219,8 +224,16 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
 
 fn item_row(t: Theme, item: &Item, index: usize, selected: bool, width: f32, peer: Option<&Item>) -> El {
     let narrow = width < 450.;
-    let mut title = row().center_y().w_full().gap(6.).child(
-        label(&item.name, 13.5, if selected { 610. } else { 530. }, t.text)
+    let equipment = matches!(item.kind, Kind::Skill | Kind::Command);
+    let mut title = row().center_y().w_full().gap(6.);
+    if equipment {
+        title = title.child(provider(item.harness, 14., t).help(item.harness.label()));
+        if let Some(other) = peer {
+            title = title.child(provider(other.harness, 14., t).help(other.harness.label()));
+        }
+    }
+    title = title.child(
+        label(&item.name, 13.5, if selected { 620. } else { 550. }, if selected { t.accent } else { t.text })
             .truncate()
             .help_when_truncated(&item.name),
     );
@@ -265,11 +278,14 @@ fn item_row(t: Theme, item: &Item, index: usize, selected: bool, width: f32, pee
     .h(if narrow { 58. } else { 62. })
     .px(if narrow { 8. } else { 12. })
     .gap(if narrow { 8. } else { 12. })
-    .radius(9.)
+    .radius(6.)
+    .border(1., if selected { t.accent.alpha(0.52) } else { Color::TRANSPARENT })
     .fill(if selected { t.selected } else { Color::TRANSPARENT })
     .hover_fill(if selected { t.selected } else { t.hover })
     .on_press(move |s: &mut State, tx: &mut Tx| s.select(index, tx));
-    let logo = if peer.is_some() {
+    let logo = if equipment {
+        art::slot(item, t, selected, narrow)
+    } else if peer.is_some() {
         let size = if narrow { 22. } else { 24. };
         let base = if selected { t.selected } else { t.bg };
         both_providers(t, size, base).help("Shared source · Claude Code and Codex")

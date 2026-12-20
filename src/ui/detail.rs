@@ -7,13 +7,13 @@ pub fn inspector(s: &State, t: Theme, selected: Option<usize>, width: f32) -> El
         return panel
             .center()
             .gap(12.)
-            .child(glyph(&SIDEBAR, 28., t.muted).key("empty-icon"))
+            .child(art::Gear::Pack.draw(48.).key("empty-icon"))
             .child(label("Select an item", 14., 500., t.muted).key("empty-label"));
     };
     let item = s.inspected(index);
     let has_metadata = s.inventory.items[index].metadata.is_some();
     let padding = if width < 370. { 17. } else { 23. };
-    let mut tabbar = row().key("inspector-tabs").w_full().h(61.).px(padding).center_y().gap(4.);
+    let mut tabbar = row().key("inspector-tabs").w_full().h(52.).px(padding).center_y().gap(4.);
     for (tab, name) in [(Tab::Details, "Details"), (Tab::Source, "Source"), (Tab::Metadata, "Metadata")] {
         if !has_metadata && tab == Tab::Metadata {
             continue;
@@ -24,8 +24,8 @@ pub fn inspector(s: &State, t: Theme, selected: Option<usize>, width: f32) -> El
                 .h(28.)
                 .px(if width < 380. && has_metadata { 6. } else { 10. })
                 .checked(active)
-                .fill(if active { t.raised } else { Color::TRANSPARENT })
-                .border(1., if active { t.border } else { Color::TRANSPARENT })
+                .fill(if active { t.selected } else { Color::TRANSPARENT })
+                .border(1., if active { t.accent.alpha(0.37) } else { Color::TRANSPARENT })
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     s.tab = tab;
                     tx.instant();
@@ -35,7 +35,7 @@ pub fn inspector(s: &State, t: Theme, selected: Option<usize>, width: f32) -> El
                     name,
                     12.5,
                     if active { 580. } else { 470. },
-                    if active { t.text } else { t.muted },
+                    if active { t.accent } else { t.muted },
                 )),
         );
     }
@@ -49,7 +49,14 @@ pub fn inspector(s: &State, t: Theme, selected: Option<usize>, width: f32) -> El
     panel = panel.child(tabbar).child(line(t).key("tabs-divider"));
     let scroll = col().key("details").grow(1.).min_h(0.).w_full().scroll(SCROLL);
     let content = match s.tab {
-        Tab::Details => scroll.child(overview(s, t, index, padding)),
+        Tab::Details => {
+            let scroll = if matches!(item.kind, Kind::Skill | Kind::Command) {
+                scroll.child(art::scene(item, t, width))
+            } else {
+                scroll
+            };
+            scroll.child(overview(s, t, index, padding))
+        }
         Tab::Source | Tab::Metadata => source::pane(s, t, index, padding),
     };
     let mut footer = row().key("inspector-actions").w_full().h(62.).px(padding).center_y().gap(6.);
@@ -105,7 +112,7 @@ pub fn inspector(s: &State, t: Theme, selected: Option<usize>, width: f32) -> El
 
 fn overview(s: &State, t: Theme, index: usize, pad: f32) -> El {
     let item = &s.inventory.items[index];
-    let mut content = col().key(format!("overview-{index}")).w_full().px(pad).py(23.).gap(21.);
+    let mut content = col().key(format!("overview-{index}")).w_full().px(pad).py(18.).gap(17.);
     if let Some(peer) = s.peer(index) {
         let mut switch = row().key("provider-switch").w_full().gap(3.).padding(3.).radius(9.).fill(t.inset);
         for id in [index.min(peer), index.max(peer)] {
@@ -131,12 +138,17 @@ fn overview(s: &State, t: Theme, index: usize, pad: f32) -> El {
         .grow(1.)
         .min_w(0.)
         .gap(4.)
-        .child(label(&item.name, 20., 620., t.text).w_full().wrap().selectable(true).role("heading").level(2))
-        .child(label(format!("{}   ·   {}", item.harness.label(), singular(item.kind)), 12., 450., t.muted));
-    let mut intro =
-        col().key("introduction").w_full().gap(14.).child(
-            row().w_full().center_y().gap(13.).child(provider_tile(item.harness, 46., t)).child(title),
+        .child(label(&item.name, 21., 650., t.text).w_full().wrap().selectable(true).role("heading").level(2))
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(6.)
+                .child(provider(item.harness, 15., t))
+                .child(label(item.harness.label(), 12., 530., t.sub))
+                .child(label(format!(" ·  {}", singular(item.kind)), 12., 450., t.muted)),
         );
+    let mut intro = col().key("introduction").w_full().gap(12.).child(title);
     if !item.summary.is_empty() && item.kind != Kind::Setting {
         intro = intro.child(paragraph(&item.summary, t).key("summary").max_lines(9));
     }
@@ -183,7 +195,9 @@ fn overview(s: &State, t: Theme, index: usize, pad: f32) -> El {
     content = content.child(intro);
     if let Some(access) = item.invocation {
         let mut capabilities = row().w_full().gap(9.);
-        for (name, g, allowed) in [("User", &PERSON, access.user()), ("Agent", &BOT, access.agent())] {
+        for (name, who, allowed) in
+            [("User", Invocation::User, access.user()), ("Agent", Invocation::Agent, access.agent())]
+        {
             let yes = allowed && item.status.available();
             let c = if yes { t.green } else { t.muted };
             capabilities = capabilities.child(
@@ -197,7 +211,7 @@ fn overview(s: &State, t: Theme, index: usize, pad: f32) -> El {
                     .fill(t.raised)
                     .border(1., t.line)
                     .label(format!("{name} invocation {}", if yes { "allowed" } else { "unavailable" }))
-                    .child(glyph(g, 16., if yes { t.sub } else { t.muted }))
+                    .child(glyph(access_icon(who), 16., if yes { t.access(who) } else { t.muted }))
                     .child(label(name, 12.5, 500., if yes { t.text } else { t.muted }))
                     .child(spacer())
                     .child(el().size(17., 17.).radius(9.).center().fill(c.alpha(0.11)).child(glyph(

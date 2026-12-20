@@ -19,14 +19,17 @@ plutil -lint "$app/Contents/Info.plist"
 binary="${CARGO_TARGET_DIR:-target}/release/loadout"
 install -m 755 "$binary" "$app/Contents/MacOS/loadout"
 
-# Render the vector mark at each logical size and scale. Do this before
-# signing so the signature covers the app resources too.
+# Use a simpler pack at 16 and 32 physical pixels. For builds outside the
+# app bundle, refresh the embedded icon with:
+# rsvg-convert -w 256 -h 256 assets/icon.svg --output assets/icon.png
 for pts in 16 32 128 256 512; do
     for scale in 1 2; do
         px=$((pts * scale))
         suffix=""
         if [[ "$scale" == 2 ]]; then suffix="@2x"; fi
-        sips -s format png -z "$px" "$px" assets/icon.svg \
+        mark=assets/icon.svg
+        if [[ "$px" -le 32 ]]; then mark=assets/icon-small.svg; fi
+        sips -s format png -z "$px" "$px" "$mark" \
             --out "$icons/icon_${pts}x${pts}${suffix}.png" >/dev/null
     done
 done
