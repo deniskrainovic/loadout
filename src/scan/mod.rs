@@ -31,6 +31,7 @@ pub struct Locations {
     pub codex_system: PathBuf,
     pub history: PathBuf,
     pub previous_history: PathBuf,
+    pub usage_cache: PathBuf,
     confined: bool,
 }
 impl Locations {
@@ -57,6 +58,7 @@ impl Locations {
         let data = dirs::data_local_dir().context("Cannot locate application data")?;
         paths.history = data.join(crate::APP_NAME).join("History");
         paths.previous_history = data.join("Agent Atlas").join("History");
+        paths.usage_cache = dirs::cache_dir().unwrap_or(data).join(crate::APP_NAME).join("Usage");
         Ok(paths)
     }
 
@@ -72,6 +74,7 @@ impl Locations {
             codex_system: home.join("system/codex"),
             history: home.join(".loadout-history"),
             previous_history: home.join(".atlas-history"),
+            usage_cache: home.join(".loadout-cache"),
             home,
             confined: true,
         }

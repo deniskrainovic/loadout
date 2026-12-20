@@ -43,7 +43,7 @@ for package in metadata["packages"]:
             break
     else:
         raise RuntimeError(f"No bundled license found for {name} {version}")
-    for extra in ("LICENSE-UNICODE", "NOTICE", "NOTICE.txt"):
+    for extra in ("LICENSE-UNICODE", "NOTICE", "NOTICE.txt", "LICENSE.BSD-2-Clause", "LICENSE.BSD-3-Clause"):
         if (root / extra).is_file():
             add(root / extra, label)
 

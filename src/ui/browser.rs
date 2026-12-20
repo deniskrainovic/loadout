@@ -1,5 +1,15 @@
 use super::*;
 
+fn row_height(skill: bool, narrow: bool) -> f32 {
+    if skill {
+        54.
+    } else if narrow {
+        58.
+    } else {
+        62.
+    }
+}
+
 pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, width: f32) -> El {
     let narrow = width < 450.;
     let (page_title, total, show_invocation) = match s.page {
@@ -18,6 +28,14 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
         }
         _ => unreachable!(),
     };
+    let skills = s.page == Page::Library(Kind::Skill)
+        || (s.page == Page::Contents && results.iter().any(|&i| s.inventory.items[i].kind == Kind::Skill));
+    let compact_header = skills && width < 500.;
+    // Keep a single set of column labels visible while scrolling. Narrow
+    // panes and mixed collections use the current skill group's sticky row.
+    let fixed_legend = s.page == Page::Library(Kind::Skill)
+        && !results.is_empty()
+        && width >= if s.inventory.folder.is_some() { 590. } else { 500. };
     let has_filters = s.filters.visibility != Visibility::All || s.filters.origin != Origin::All;
     let mut filter = control(t, "open-filters", "Filter by scope or status")
         .h(30.)
@@ -26,8 +44,12 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
         .fill(if has_filters { t.selected } else { Color::TRANSPARENT })
         .border(1., if has_filters { t.accent.alpha(0.5) } else { t.border })
         .on_press(|s: &mut State| s.dialog = Some(Dialog::Filters))
-        .child(glyph(&FILTER, 16., if has_filters { t.accent } else { t.sub }))
-        .child(label("Filter", 12., 500., if has_filters { t.accent } else { t.sub }));
+        .child(glyph(&FILTER, 16., if has_filters { t.accent } else { t.sub }));
+    if compact_header {
+        filter = filter.help("Filter by scope or status");
+    } else {
+        filter = filter.child(label("Filter", 12., 500., if has_filters { t.accent } else { t.sub }));
+    }
     if has_filters {
         filter = filter.child(dot(t.accent, 5.));
     }
@@ -36,11 +58,11 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
     } else {
         results.len().to_string()
     };
-    let head = row()
+    let mut head = row()
         .w_full()
         .h(34.)
         .center_y()
-        .gap(9.)
+        .gap(if compact_header { 5. } else { 9. })
         .child(
             label(&page_title, 24., 660., t.text)
                 .role("heading")
@@ -58,8 +80,14 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
                 .center()
                 .child(mono(count, 11., t.sub)),
         )
-        .child(spacer())
-        .child(filter);
+        .child(spacer());
+    if skills {
+        if let Some(toggle) = activity::reads_filter(s, t, width) {
+            head = head.child(toggle);
+        }
+        head = head.child(activity::periods(s, t, compact_header));
+    }
+    let head = head.child(filter);
     let mut header = col().w_full().pt(20.).pb(15.).px(if narrow { 14. } else { 22. }).gap(15.).child(head);
     if let Some(collection) = &s.collection {
         let detail = collection.subtitle(&s.paths);
@@ -101,6 +129,9 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
                 if active { 600. } else { 480. },
                 if active { t.on_gold } else { t.sub },
             )));
+        }
+        if fixed_legend {
+            access = access.child(spacer()).child(activity::legend(s, t, width));
         }
         header = header.child(access);
     }
@@ -162,7 +193,7 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
                 Row::Definition(i) => format!("item-{i}"),
             })
             .collect::<Vec<_>>();
-        let row_height = if narrow { 58. } else { 62. };
+        let row_height = row_height(skills, narrow);
         let selected_key = selected.map(|i| format!("item-{}", s.row_id(i)));
         let content = col()
             .key("rows")
@@ -182,7 +213,7 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
                 move |s: &State, n| match rows[n] {
                     Row::Group(scope, count, closed) => {
                         let name = scope.label();
-                        control(t, format!("group-{scope:?}"), name)
+                        let header = control(t, format!("group-{scope:?}"), name)
                             .h(34.)
                             .px(9.)
                             .gap(7.)
@@ -193,17 +224,26 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
                                 if !s.collapsed.remove(&scope) {
                                     s.collapsed.insert(scope);
                                 }
+                                s.usage.select_day(None);
                             })
                             .child(glyph(if closed { &CHEV } else { &DOWN }, 13., t.muted))
                             .child(heading(name, t))
                             .child(label(count.to_string(), 11., 500., t.muted))
-                            .child(spacer())
+                            .child(spacer());
+                        if skills
+                            && !fixed_legend
+                            && !closed
+                            && !matches!(scope, Group::Category(k) if k != Kind::Skill)
+                        {
+                            header.child(activity::legend(s, t, width))
+                        } else {
+                            header
+                        }
                     }
                     Row::Definition(index) => {
                         let peer = s.peer(index);
                         let active = selected.is_some_and(|i| i == index || Some(i) == peer);
-                        let item = &s.inventory.items[index];
-                        item_row(t, item, index, active, width, peer.map(|j| &s.inventory.items[j]))
+                        item_row(s, t, index, active, width, peer)
                     }
                 },
             )
@@ -222,7 +262,9 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
         .child(body)
 }
 
-fn item_row(t: Theme, item: &Item, index: usize, selected: bool, width: f32, peer: Option<&Item>) -> El {
+fn item_row(s: &State, t: Theme, index: usize, selected: bool, width: f32, other: Option<usize>) -> El {
+    let item = &s.inventory.items[index];
+    let peer = other.map(|i| &s.inventory.items[i]);
     let narrow = width < 450.;
     let equipment = matches!(item.kind, Kind::Skill | Kind::Command);
     let mut title = row().center_y().w_full().gap(6.);
@@ -240,18 +282,6 @@ fn item_row(t: Theme, item: &Item, index: usize, selected: bool, width: f32, pee
     if item.is_link() && peer.is_none() {
         title = title.child(glyph(&LINK, 13., t.muted));
     }
-    let secondary = if item.summary.is_empty() {
-        item.source.display().to_string()
-    } else {
-        item.summary.chars().take(175).collect()
-    };
-    let secondary =
-        if item.invocation.is_some() && matches!(item.status, Status::Conditional | Status::OnDemand) {
-            format!("{}  ·  {secondary}", item.status.label())
-        } else {
-            secondary
-        };
-    let summary = label(secondary, 12., 400., if selected { t.sub } else { t.muted }).truncate().w_full();
     let mut badge = if peer.is_some_and(|p| p.invocation != item.invocation || p.status != item.status) {
         label("Varies", 11.5, 500., t.yellow).help("Different rules for Claude Code and Codex")
     } else if item.status == Status::Active && item.invocation.is_none() {
@@ -275,7 +305,7 @@ fn item_row(t: Theme, item: &Item, index: usize, selected: bool, width: f32, pee
     .focus_selected(selected)
     .focusable(true)
     .w_full()
-    .h(if narrow { 58. } else { 62. })
+    .h(row_height(item.kind == Kind::Skill, narrow))
     .px(if narrow { 8. } else { 12. })
     .gap(if narrow { 8. } else { 12. })
     .radius(6.)
@@ -292,5 +322,26 @@ fn item_row(t: Theme, item: &Item, index: usize, selected: bool, width: f32, pee
     } else {
         provider_tile(item.harness, if narrow { 28. } else { 32. }, t)
     };
-    button.child(logo).child(col().grow(1.).min_w(0.).gap(4.).child(title).child(summary)).child(badge)
+    let info = col().grow(1.).min_w(0.).gap(4.).child(title);
+    let button = button.child(logo);
+    if item.kind == Kind::Skill {
+        let compact = width < if s.inventory.folder.is_some() { 554. } else { 458. };
+        let button = if compact {
+            button.child(info.child(row().child(badge)))
+        } else {
+            button.child(info).child(badge)
+        };
+        return button.child(activity::indicator(s, t, index, other, width));
+    }
+
+    let mut secondary = if item.summary.is_empty() {
+        item.source.display().to_string()
+    } else {
+        item.summary.chars().take(175).collect()
+    };
+    if item.invocation.is_some() && matches!(item.status, Status::Conditional | Status::OnDemand) {
+        secondary = format!("{}  ·  {secondary}", item.status.label());
+    }
+    let summary = label(secondary, 12., 400., if selected { t.sub } else { t.muted }).truncate().w_full();
+    button.child(info.child(summary)).child(badge)
 }

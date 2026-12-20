@@ -12,28 +12,48 @@ pub fn inspector(s: &State, t: Theme, selected: Option<usize>, width: f32) -> El
     };
     let item = s.inspected(index);
     let has_metadata = s.inventory.items[index].metadata.is_some();
+    let has_usage = s.inventory.items[index].kind == Kind::Skill;
+    let compact = has_metadata && has_usage && width < 375.;
     let padding = if width < 370. { 17. } else { 23. };
-    let mut tabbar = row().key("inspector-tabs").w_full().h(52.).px(padding).center_y().gap(4.);
-    for (tab, name) in [(Tab::Details, "Details"), (Tab::Source, "Source"), (Tab::Metadata, "Metadata")] {
-        if !has_metadata && tab == Tab::Metadata {
+    let mut tabbar = row()
+        .key("inspector-tabs")
+        .w_full()
+        .h(52.)
+        .px(if compact { 10. } else { padding })
+        .center_y()
+        .gap(if compact { 2. } else { 4. });
+    for (tab, name) in [
+        (Tab::Details, "Details"),
+        (Tab::Usage, "Usage"),
+        (Tab::Source, "Source"),
+        (Tab::Metadata, "Metadata"),
+    ] {
+        if (!has_metadata && tab == Tab::Metadata) || (!has_usage && tab == Tab::Usage) {
             continue;
         }
         let active = s.active_tab(index) == tab;
         tabbar = tabbar.child(
             control(t, format!("tab-{tab:?}"), name)
                 .h(28.)
-                .px(if width < 380. && has_metadata { 6. } else { 10. })
+                .px(if compact {
+                    5.
+                } else if width < 410. {
+                    7.
+                } else {
+                    10.
+                })
                 .checked(active)
                 .fill(if active { t.selected } else { Color::TRANSPARENT })
                 .border(1., if active { t.accent.alpha(0.37) } else { Color::TRANSPARENT })
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     s.tab = tab;
+                    s.usage.select_day(None);
                     tx.instant();
                     tx.scroll_to_instant("details", 0., 0.);
                 })
                 .child(label(
                     name,
-                    12.5,
+                    if compact { 11.5 } else { 12.5 },
                     if active { 580. } else { 470. },
                     if active { t.accent } else { t.muted },
                 )),
@@ -48,7 +68,7 @@ pub fn inspector(s: &State, t: Theme, selected: Option<usize>, width: f32) -> El
         .child(tool(t, "next", "Next item   ↓", &DOWN).on_press(|s: &mut State, tx: &mut Tx| s.step(1, tx)));
     panel = panel.child(tabbar).child(line(t).key("tabs-divider"));
     let scroll = col().key("details").grow(1.).min_h(0.).w_full().scroll(SCROLL);
-    let content = match s.tab {
+    let content = match s.active_tab(index) {
         Tab::Details => {
             let scroll = if matches!(item.kind, Kind::Skill | Kind::Command) {
                 scroll.child(art::scene(item, t, width))
@@ -56,6 +76,9 @@ pub fn inspector(s: &State, t: Theme, selected: Option<usize>, width: f32) -> El
                 scroll
             };
             scroll.child(overview(s, t, index, padding))
+        }
+        Tab::Usage => {
+            scroll.child(art::scene(item, t, width)).child(activity::inspector(s, t, index, width, padding))
         }
         Tab::Source | Tab::Metadata => source::pane(s, t, index, padding),
     };

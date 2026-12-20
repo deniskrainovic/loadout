@@ -559,3 +559,174 @@ fn path_search_includes_absent_locations_and_collapsed_categories_skip_navigatio
     assert!(!rt.state.inventory.locations[loc].exists);
     assert!(rt.find(&format!("path-{loc}")).is_some());
 }
+
+fn usage_totals(s: &State) -> (u32, u32) {
+    let i = s.current(&s.results()).unwrap();
+    let calendar = s.usage.calendar(i, s.peer(i));
+    (calendar.project.iter().sum(), calendar.global.iter().sum())
+}
+
+#[test]
+fn usage_clicks_open_the_right_skill_and_filter_both_maps_in_both_layouts() {
+    for size in [SMALL, DEFAULT] {
+        let mut rt = fixture(size);
+        let i = rt.state.results()[1];
+        rt.click(&format!("usage-{i}"));
+        assert_eq!(selected(&rt.state).name, "api-contracts");
+        assert_eq!(rt.state.tab, Tab::Usage);
+        assert!(rt.find("map-Project").is_some() && rt.find("map-Global").is_some());
+        rt.click("day-Global-27");
+        assert_eq!(rt.state.usage.day, Some(27));
+        rt.click("day-Project-27");
+        assert_eq!(rt.state.usage.day, None);
+        rt.click("day-Global-10");
+        rt.click("days-7");
+        assert!(rt.find("day-Global-20").is_none());
+        assert!(rt.find("day-Project-21").is_some());
+        assert!(rt.state.usage.day.is_none());
+        rt.click("days-14");
+        assert!(rt.find("day-Global-13").is_none());
+        assert!(rt.find("day-Project-14").is_some());
+        rt.click("days-28");
+        rt.click("day-Project-0");
+        rt.click("clear-day");
+        assert!(rt.state.usage.day.is_none());
+        rt.click("day-Project-5");
+        press(&mut rt, Key::Down);
+        assert_eq!(selected(&rt.state).name, "changelog");
+        assert!(rt.state.usage.day.is_none());
+        assert_eq!(rt.state.tab, Tab::Usage);
+        rt.click("tab-Details");
+        rt.click("nav-Setting");
+        assert!(rt.find("tab-Usage").is_none());
+        assert!(rt.find("days-7").is_none());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn usage_follows_shared_skill_across_harnesses_and_global_view() {
+    let mut rt = fixture(DEFAULT);
+    find(&mut rt, "code-review");
+    rt.click("peer-Codex");
+    let i = rt.state.results()[0];
+    rt.click(&format!("usage-{i}"));
+    assert_eq!(selected(&rt.state).harness, Harness::Codex);
+    assert_eq!(usage_totals(&rt.state), (18, 45));
+    rt.click("days-7");
+    assert_eq!(usage_totals(&rt.state), (8, 17));
+    rt.click("days-28");
+    rt.click("by-trigger");
+    rt.click("day-Global-27");
+    rt.click("by-harness");
+    rt.click("harness-1");
+    assert_eq!(selected(&rt.state).name, "code-review");
+    assert_eq!(rt.state.tab, Tab::Usage);
+    assert_eq!(rt.state.usage.day, Some(27));
+    assert_eq!(rt.state.query.text, "code-review");
+    assert_eq!(usage_totals(&rt.state), (9, 22));
+    rt.click("harness-2");
+    assert_eq!(usage_totals(&rt.state), (9, 23));
+    assert_eq!(rt.state.usage.day, Some(27));
+    rt.click("harness-0");
+    assert_eq!(usage_totals(&rt.state), (18, 45));
+    rt.click("scope");
+    rt.click("scope-0");
+    find(&mut rt, "code-review");
+    rt.click("tab-Usage");
+    assert!(rt.find("map-Project").is_none());
+    assert!(rt.find("map-Global").is_some());
+    assert_eq!(usage_totals(&rt.state), (0, 45));
+}
+
+#[test]
+fn usage_separates_inferred_reads_and_handles_new_or_missing_records_on_refresh() {
+    let mut rt = fixture(DEFAULT);
+    find(&mut rt, "triage");
+    let index = rt.state.results()[0];
+    rt.click(&format!("usage-{index}"));
+    assert_eq!(usage_totals(&rt.state), (0, 0));
+    assert!(rt.find("usage-empty").is_some());
+    rt.click("include-reads");
+    assert_eq!(usage_totals(&rt.state), (3, 3));
+    assert!(rt.find("usage-stats").is_some());
+    rt.click("usage-reads");
+    assert_eq!(usage_totals(&rt.state), (0, 0));
+    rt.click("usage-reads");
+    assert_eq!(usage_totals(&rt.state), (3, 3));
+    rt.click("days-7");
+    assert_eq!(usage_totals(&rt.state), (1, 1));
+    let file = rt.state.paths.codex.join("sessions/example.jsonl");
+    let original = std::fs::read(&file).unwrap();
+    std::fs::write(&file, "").unwrap();
+    rt.click("refresh");
+    assert_eq!(usage_totals(&rt.state), (0, 0));
+    assert!(rt.find("usage-empty").is_some());
+    std::fs::write(&file, &original).unwrap();
+    rt.click("refresh");
+    assert_eq!(usage_totals(&rt.state), (1, 1));
+    rt.click("include-reads");
+    assert_eq!(usage_totals(&rt.state), (0, 0));
+    assert_eq!(std::fs::read(&file).unwrap(), original);
+    assert!(rt.state.history.is_empty());
+}
+
+#[test]
+fn usage_paging_restarts_on_day_and_period_changes() {
+    let mut rt = fixture(DEFAULT);
+    rt.click("tab-Usage");
+    assert!(rt.find("events-page-0").is_some());
+    rt.click("events-older");
+    assert!(rt.find("events-page-1").is_some());
+    rt.click("events-newer");
+    assert!(rt.find("events-page-0").is_some());
+    rt.click("events-older");
+    rt.click("day-Global-21");
+    assert!(rt.find("events-older").is_none());
+    rt.click("clear-day");
+    assert!(rt.find("events-page-0").is_some());
+    rt.click("events-older");
+    rt.click("days-7");
+    assert!(rt.find("events-page-0").is_some());
+}
+
+#[test]
+fn usage_background_scan_uses_the_most_recent_workspace_even_during_refresh() {
+    let (temp, paths, project) = demo::create().unwrap();
+    let state = State::new(paths, None, Some(temp), true).unwrap();
+    let mut rt = app(state).headless_runtime(DEFAULT, Env::new(true, 1.));
+    rt.frame(0.);
+    rt.update(|s, tx| {
+        s.change_scope(Some(project.clone()), tx);
+        s.refresh(tx);
+        s.change_scope(None, tx);
+        s.change_scope(Some(project.clone()), tx);
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    while (rt.state.scanning() || rt.state.usage.loader.is_busy()) && std::time::Instant::now() < deadline {
+        std::thread::yield_now();
+        rt.frame(1. / 60.);
+    }
+    assert_eq!(rt.state.inventory.folder.as_ref(), Some(&project));
+    assert!(!rt.state.scanning() && !rt.state.usage.loader.is_busy());
+    assert_eq!(selected(&rt.state).name, "accessibility-audit");
+    assert_eq!(usage_totals(&rt.state), (24, 24));
+    rt.click("tab-Usage");
+    assert!(rt.find("day-Project-27").is_some());
+}
+
+#[test]
+fn skill_descriptions_stay_searchable_and_visible_in_details() {
+    for size in [SMALL, DEFAULT] {
+        let mut rt = fixture(size);
+        find(&mut rt, "maintainability");
+        assert_eq!(rt.state.results().len(), 1);
+        assert_eq!(selected(&rt.state).name, "code-review");
+        assert!(rt.find("summary").is_some());
+        rt.click("tab-Usage");
+        assert!(rt.find("summary").is_none());
+        assert_eq!(selected(&rt.state).name, "code-review");
+        rt.click("tab-Details");
+        assert!(rt.find("summary").is_some());
+    }
+}

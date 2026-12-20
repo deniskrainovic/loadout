@@ -8,10 +8,11 @@ Loadout is a native desktop app for **Claude Code** and **Codex**, built with Ru
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/workspace-light.png">
-  <img src="assets/workspace.png" alt="Loadout’s Orbit demo with pixel art for each skill, invocation labels and the selected skill’s source and permissions.">
+  <img src="assets/workspace.png" alt="Loadout’s Orbit demo with a pixel icon, invocation badge and project and global activity maps for each skill.">
 </picture>
 
 - **See who can run a skill.** Filter by **User + agent**, **User only** or **Agent only**.
+- **See which skills you use.** Compare project and global heatmaps over 7, 14 or 28 days. Click a map to see activity by day, harness and trigger.
 - **Trace a setting to its source.** Check which file supplied it, what overrides it and which settings the project inherits.
 - **Undo changes.** Disable a skill, remove it from one or both tools, or restore a previous setting from **Change history**.
 
@@ -23,7 +24,9 @@ On macOS, install a current stable Rust toolchain and the Xcode Command Line Too
 cargo run --locked --release -- --demo
 ```
 
-The demo uses a temporary home and a sample project called Orbit. No Claude Code or Codex installation is required. Select **code-review**, choose **Delete from both**, review the two paths and confirm **Move to history**. One **Undo** restores both locations. The demo resets when you quit.
+The demo uses a temporary home, a sample project called Orbit and synthetic session history. No Claude Code or Codex installation is required. Click the heatmaps beside **code-review** to compare both harnesses. Select a day to see the individual records.
+
+To try recovery, choose **Delete from both**, review the two paths and confirm **Move to history**. One **Undo** restores both locations. The demo resets when you quit.
 
 ## Inspect your workspace
 
@@ -42,6 +45,14 @@ cargo run --locked --release -- --global --report
 ```
 
 Loadout reads local files. It never launches an agent, executes a hook or connects to an MCP server. Session flags, workspace trust and remote policies can affect what a running agent actually loads.
+
+## Skill usage
+
+Gold shows activity in the open folder and its subfolders. Teal shows the global total, including that folder. In Global view you see just the teal map. A row with both logos combines the harnesses when they share the same skill document.
+
+![The demo’s code-review skill has 18 uses in Orbit and 45 globally. Its Usage tab breaks down both totals by harness.](assets/usage.png)
+
+Counts come from [existing local session records](docs/usage.md#read-skill-activity). Missing sessions can leave gaps. **Inferred reads** adds likely Codex file reads to the maps and starts off because opening a file alone cannot confirm an invocation.
 
 ## Change and restore
 
@@ -69,9 +80,10 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-The tests use temporary homes and Rune's headless runtime. You can regenerate both screenshots from the demo with a debug build.
+The tests use temporary homes and Rune's headless runtime. You can regenerate the screenshots from the demo with a debug build.
 
 ```sh
 cargo run --locked -- --demo --theme dark --scale 2 --snap assets/workspace.png
 cargo run --locked -- --demo --theme light --scale 2 --snap assets/workspace-light.png
+cargo run --locked -- --demo --theme dark --size 1320x992 --scale 2 --script scripts/usage-demo.json --at 1.3 --snap assets/usage.png
 ```

@@ -1,3 +1,4 @@
+mod activity;
 mod art;
 mod browser;
 pub(crate) mod demo;
@@ -44,6 +45,7 @@ impl Page {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tab {
     Details,
+    Usage,
     Source,
     Metadata,
 }
@@ -116,6 +118,7 @@ struct State {
     pairs: Vec<Option<usize>>,
     history: Vec<Entry>,
     loader: Latest<Result<Snapshot>>,
+    usage: activity::Usage,
     background: bool,
     pending_scan: Option<ScanRequest>,
     demo: Option<tempfile::TempDir>,
@@ -157,6 +160,7 @@ impl State {
             Snapshot::read(&paths, folder.as_deref())?
         };
         let mut s = Self {
+            usage: activity::Usage::new(&paths, background),
             paths,
             inventory,
             pairs: vec![],
@@ -220,6 +224,7 @@ impl State {
                 aliases.insert(key, i);
             }
         }
+        self.usage.rematch(&self.inventory);
     }
 
     fn matches_harness(&self, h: Harness) -> bool {
@@ -397,6 +402,7 @@ impl State {
         self.selected = None;
         self.selected_history = None;
         self.tab = Tab::Details;
+        self.usage.select_day(None);
         tx.scroll_to_instant("results", 0., 0.);
         tx.scroll_to_instant("details", 0., 0.);
     }
@@ -408,15 +414,43 @@ impl State {
         self.reset_filter(tx);
     }
     fn choose_harness(&mut self, harness: Option<Harness>, tx: &mut Tx) {
+        let usage = if self.tab == Tab::Usage {
+            self.current(&self.results()).and_then(|i| {
+                [Some(i), self.pairs[i]].into_iter().flatten().find(|&j| {
+                    let item = &self.inventory.items[j];
+                    item.kind == Kind::Skill && harness.is_none_or(|h| h == item.harness)
+                })
+            })
+        } else {
+            None
+        };
         self.harness = harness;
         let page = match self.page {
             Page::Contents => Page::Library(Kind::Skill),
             page => page,
         };
-        self.navigate(page, tx);
+        let Some(i) = usage else {
+            self.navigate(page, tx);
+            return;
+        };
+        // Keep the search and day when comparing a shared skill across
+        // harnesses. Leave a collection if it excludes the other definition.
+        let day = self.usage.day;
+        let query = self.query.text.trim().to_lowercase();
+        if self.page != page || !self.includes(i, query.trim_start_matches(['/', '$'])) {
+            self.navigate(page, tx);
+        }
+        self.tab = Tab::Usage;
+        self.select(i, tx);
+        self.usage.select_day(day);
+        tx.scroll_into_view(format!("item-{}", self.row_id(i)));
     }
     fn select(&mut self, index: usize, tx: &mut Tx) {
         tx.instant();
+        self.usage.select_day(None);
+        if self.tab == Tab::Usage && self.inventory.items[index].kind != Kind::Skill {
+            self.tab = Tab::Details;
+        }
         self.selected = Some(index);
         tx.scroll_to_instant("details", 0., 0.);
     }
@@ -483,6 +517,8 @@ impl State {
     fn active_tab(&self, index: usize) -> Tab {
         if self.tab == Tab::Metadata && self.inventory.items[index].metadata.is_none() {
             Tab::Source
+        } else if self.tab == Tab::Usage && self.inventory.items[index].kind != Kind::Skill {
+            Tab::Details
         } else {
             self.tab
         }
@@ -562,6 +598,7 @@ impl State {
     }
 
     fn request_scan(&mut self, folder: Option<PathBuf>, tx: &mut Tx) {
+        self.usage.refresh(&self.paths, self.background);
         if self.background {
             self.pending_scan = Some(ScanRequest { folder: folder.clone() });
             self.start_scan(folder);
@@ -695,6 +732,10 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         tx.instant();
         changed = true;
     }
+    if s.usage.poll(&s.paths, &s.inventory) {
+        tx.instant();
+        changed = true;
+    }
     if s.notice.as_ref().is_some_and(|n| now >= n.until) {
         s.notice = None;
         changed = true;
@@ -824,9 +865,11 @@ fn spec() -> AppSpec<State> {
     AppSpec {
         min_size: Some((920., 580.)),
         setup: Some(|s: &mut State, waker| {
-            s.loader.set_waker(waker);
+            s.loader.set_waker(waker.clone());
+            s.usage.loader.set_waker(waker);
             if let Some(scan) = &s.pending_scan {
                 s.start_scan(scan.folder.clone());
+                s.usage.refresh(&s.paths, true);
             }
         }),
         poll: Some(poll),

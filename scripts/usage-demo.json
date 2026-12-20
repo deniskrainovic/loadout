@@ -1,0 +1,6 @@
+[
+  { "t": 0.06, "type": "tap", "key": "group-Origin(Workspace)" },
+  { "t": 0.28, "type": "tap", "key": "next" },
+  { "t": 0.50, "type": "tap", "key": "next" },
+  { "t": 0.72, "type": "tap", "key": "tab-Usage" }
+]

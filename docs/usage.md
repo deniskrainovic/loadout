@@ -14,13 +14,49 @@ Choose **Claude Code**, **Codex** or **All harnesses**. The **Inventory** sideba
 
 Loadout gives each skill a pixel-art icon based on its name. The same icon appears in the list, the **Details** scene and recovery. Read the Claude Code and Codex logos to see which tools found a skill, and its invocation badge to see who can run it. The sun or moon in the toolbar switches between light and dark for the current session.
 
-- Search by name, description, scope or source path. You can paste a skill name with its leading `/` or `$`. **Filter** narrows the view to a scope, linked sources, invalid files or unavailable entries.
+- Search by name, description, scope or source path. Skill descriptions appear in **Details** and remain searchable. You can paste a skill name with its leading `/` or `$`. **Filter** narrows the view to a scope, linked sources, invalid files or unavailable entries.
 - In **Skills**, choose **User + agent**, **User only** or **Agent only**. In the demo, compare **deploy-preview** with **database-migrate**. Both require explicit invocation. Claude Code records the restriction in the skill itself. Codex uses the adjacent `agents/openai.yaml`, visible in **Metadata**.
 - Two logos on one row mean both tools resolve the same skill document. Switch tools in **Details** to compare paths, permissions and actions. **Varies** means the definitions disagree on availability or invocation. The command-line report counts definitions separately.
 - **Details** explains where a definition came from and what can override it. **Source** shows the file or selected entry. A Codex skill's **Metadata** tab has separate file actions.
 - **Load paths** lists checked locations, including absent files. Select a count to browse entries from a source. Follow a related definition, inspect a nested workspace or browse a plugin's components. The back arrow returns to your previous selection and search.
 
 **Active** means the local files indicate that a definition applies. See the [status guide](loading.md#reading-the-result) for other labels. Use **Refresh** after an external edit. Changes made in the app trigger a rescan.
+
+## Read skill activity
+
+Choose **7d**, **14d** or **28d** in Skills. Each square represents one local calendar day. Read left to right, then top to bottom. Today is at the bottom right. The five color levels mean 0, 1, 2, 3 and 4 or more uses. The number beside each map is the total for the whole range.
+
+| Map | What it counts |
+| --- | --- |
+| Gold folder | Sessions whose recorded working directory was the open folder or a descendant |
+| Teal globe | All matching sessions on this machine, including the project and any without a recorded folder |
+
+These are overlapping totals. For example, the demo’s **code-review** has 18 uses in Orbit and 45 globally. That leaves 27 outside Orbit. Switching to **Global** hides the project map.
+
+Click the maps on a row or select the **Usage** tab. Hover a square for its date and count. Click any square to highlight that day in both maps and filter the breakdown and activity list. Click it again or choose **All days** to return to the full range. The arrows beside **Recent activity** page through the matching records.
+
+**By harness** separates Claude Code and Codex. For a shared row, the sidebar lets you inspect one harness at a time. **By trigger** separates explicit requests from agent-initiated ones. **Unspecified** means the skill was loaded but the record doesn’t identify the trigger. **Sessions** counts distinct recorded sessions, even when a skill ran several times in one session.
+
+### How counts are reconstructed
+
+Loadout scans the following local directories at startup and on refresh. It honors `CLAUDE_CONFIG_DIR` and `CODEX_HOME` when set. Press **⌘R** to include newly written sessions.
+
+| Harness | Local records | Evidence |
+| --- | --- | --- |
+| Claude Code | `~/.claude/projects/`, including subagents | A successful `Skill` dispatch or injected skill instructions. A linked slash command indicates an explicit request. A tool request, its result and the injected instructions count once. |
+| Codex | `~/.codex/sessions/` and `~/.codex/archived_sessions/` | A structured skill injection or a successful primary `skills.read` request. When a turn ID is present, repeated loads of the same skill count once per turn. |
+
+Loadout reads JSONL and Zstandard-compressed JSONL. It matches a recorded skill path against the scanned document or its resolved link target. With only a name, it looks for one unambiguous match in the applicable scope. A mention, a skill catalog entry or a failed request alone adds no use. These counts describe skill loads and cannot tell you whether the task succeeded.
+
+**Inferred reads** starts off. Some Codex sessions only show a command opening `SKILL.md`. A purple read count marks that weaker evidence. Toggle **Inferred reads** above the list or **Include inferred reads** in Usage to add it to all maps for the current app session. Totals containing inferred reads appear in purple in the list. A direct load takes precedence over a read in the same recorded turn.
+
+**No history** means Loadout found no matching records in the last 28 days. A zero in a shorter range can mean there was activity earlier. Missing or rotated logs, unrecognized formats, ambiguous names, moved documents and sessions that were never saved can all lower counts. The inspector warns when files are unreadable or exceed scan limits.
+
+### Local usage cache
+
+The desktop app indexes session files in the background. On macOS, the disposable index is in `~/Library/Caches/Loadout/Usage`. It stores timestamps, trigger types, file metadata and hashed identifiers for names, paths, sessions and requests. It does not store prompts, arguments, full paths or tool output. Treat the index as private because timing and activity patterns are still visible.
+
+Loadout reuses unchanged files, rechecks modified files and drops entries for missing files on refresh. If the private cache is unavailable, the scan runs in memory. Quit the app before clearing this cache. It rebuilds from the available sessions. Clearing it leaves **Change history** and the original sessions intact. The terminal `--report` reads the inventory only.
 
 ## Manage a skill
 

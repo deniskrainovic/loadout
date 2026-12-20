@@ -6,6 +6,7 @@ pub mod history;
 pub mod model;
 pub mod scan;
 mod settings;
+pub mod usage;
 
 pub use model::*;
 pub use scan::{Locations, scan};
