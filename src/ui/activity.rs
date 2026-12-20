@@ -118,7 +118,7 @@ pub(super) fn reads_filter(s: &State, t: Theme, width: f32) -> Option<El> {
         return None;
     }
     let ink = if active { t.purple } else { t.muted };
-    let mut button = control(t, "usage-reads", "Include inferred reads for all skills")
+    let button = control(t, "usage-reads", "Include inferred reads for all skills")
         .help(READS_HELP)
         .h(29.)
         .px(7.)
@@ -128,10 +128,8 @@ pub(super) fn reads_filter(s: &State, t: Theme, width: f32) -> Option<El> {
         .fill(if active { t.badge_fill(t.purple) } else { Color::TRANSPARENT })
         .border(1., if active { t.purple.alpha(0.5) } else { t.border })
         .on_press(Usage::toggle_reads)
-        .child(glyph(if active && width >= 470. { &CHECK } else { &HISTORY }, 13., ink));
-    if width >= 470. {
-        button = button.child(label(if width < 565. { "Reads" } else { "Inferred reads" }, 11.5, 500., ink));
-    }
+        .child(glyph(if active { &CHECK } else { &HISTORY }, 13., ink))
+        .child(label(if width < 565. { "Reads" } else { "Inferred reads" }, 11.5, 500., ink));
     Some(button)
 }
 
@@ -173,11 +171,13 @@ impl ScopeMap {
         &heat[period.start()..]
     }
     fn color(self, t: Theme, count: u32) -> Color {
+        // Empty days recede into the background. Even the first active step
+        // has to be legible at the five-point size used in a narrow list.
         let colors = match (self, t.dark) {
-            (Self::Project, true) => [0x2a344b, 0x896038, 0xb77b35, 0xe9a03c, 0xffcf77],
-            (Self::Global, true) => [0x2a344b, 0x285f60, 0x338c82, 0x41b4a1, 0x6adecb],
-            (Self::Project, false) => [0xe8e3d9, 0xf2c677, 0xe59935, 0xc36a17, 0x8c4608],
-            (Self::Global, false) => [0xe8e3d9, 0x92d6c5, 0x56b69e, 0x218b78, 0x075a51],
+            (Self::Project, true) => [0x252f45, 0xac7129, 0xcf8e2f, 0xeeaa42, 0xffdb84],
+            (Self::Global, true) => [0x252f45, 0x268b7d, 0x25a397, 0x40c5b2, 0x80eedd],
+            (Self::Project, false) => [0xece7df, 0xc2710b, 0xa45605, 0x813e05, 0x592702],
+            (Self::Global, false) => [0xece7df, 0x2c9281, 0x167867, 0x0f5e54, 0x07433d],
         };
         Color::srgb(colors[count.min(4) as usize])
     }
@@ -190,21 +190,24 @@ struct Mini {
     side: f32,
     gap: f32,
     digits: f32,
+    gutter: f32,
 }
 
 impl Mini {
+    const COUNT_GAP: f32 = 3.;
+
     fn new(width: f32) -> Self {
         if width < 500. {
-            Self { side: 5., gap: 1., digits: 20. }
+            Self { side: 5., gap: 1., digits: 20., gutter: 16. }
         } else {
-            Self { side: 6., gap: 2., digits: 25. }
+            Self { side: 6., gap: 2., digits: 22., gutter: 20. }
         }
     }
     fn width(self) -> f32 {
-        self.side * 7. + self.gap * 6. + 5. + self.digits
+        self.side * 7. + self.gap * 6. + Self::COUNT_GAP + self.digits
     }
     fn strip(self) -> El {
-        row().center_y().gap(10.).px(4.)
+        row().center_y().gap(self.gutter).px(4.)
     }
 
     // The miniatures are a single click target. Paint one shape per map so
@@ -248,8 +251,7 @@ pub(super) fn indicator(s: &State, t: Theme, index: usize, peer: Option<usize>, 
     let u = &s.usage;
     let cal = u.calendar(index, peer);
     let mini = Mini::new(width);
-    let cols = if s.inventory.folder.is_some() { 2 } else { 1 };
-    let w = mini.width() * cols as f32 + 8. + (cols - 1) as f32 * 10.;
+    let w = if s.inventory.folder.is_some() { mini.width() * 2. + mini.gutter } else { mini.width() } + 8.;
     let inferred = cal.inferred > 0;
     let mut summary = vec![format!("Last {} days", u.period.len_days())];
     let mut strip = mini.strip();
@@ -260,6 +262,7 @@ pub(super) fn indicator(s: &State, t: Theme, index: usize, peer: Option<usize>, 
         let grid = mini.grid(t, scope, days);
         let ink = if total > 0 { scope.ink(t) } else { t.muted };
         let number = if total >= 1000 { format!("{}k", total / 1000) } else { total.to_string() };
+        let size = if number.len() > 2 { 10.5 } else { 12. };
         let estimate = u.include_reads
             && match scope {
                 ScopeMap::Project => cal.project_inferred > 0,
@@ -267,28 +270,33 @@ pub(super) fn indicator(s: &State, t: Theme, index: usize, peer: Option<usize>, 
             };
         let ink = if estimate { t.purple } else { ink };
         let count = row()
-            .w(mini.digits)
-            .center()
-            .child(text(number).font(font(12., 600.).features("'tnum' 1")).color(ink).truncate());
-        strip = strip.child(row().gap(5.).center_y().child(grid).child(count));
+            .min_w(mini.digits)
+            .center_y()
+            .justify_end()
+            .child(text(number).font(font(size, 600.).features("'tnum' 1")).color(ink));
+        strip = strip.child(row().gap(Mini::COUNT_GAP).center_y().child(grid).child(count));
     }
     if inferred {
         let state = if u.include_reads { "included" } else { "excluded" };
         summary.push(format!("{} inferred reads {state}", cal.inferred));
     }
     let missing = if u.archive.is_none() {
-        Some(("Reading…".to_owned(), t.muted))
+        Some("Reading…".to_owned())
     } else if !cal.has_history {
-        Some(("No history".to_owned(), t.muted))
+        Some("No history".to_owned())
     } else if inferred && cal.global.iter().all(|n| *n == 0) {
         let unit = if cal.inferred == 1 { "read" } else { "reads" };
-        Some((format!("{} {unit}", cal.inferred), t.purple))
+        Some(format!("{} {unit}", cal.inferred))
     } else {
         None
     };
-    if let Some((text, ink)) = missing {
+    if let Some(text) = missing {
         summary.insert(0, text.clone());
-        strip = row().center().child(label(text, 11.5, 480., ink));
+        strip = row().gap(5.).center();
+        if inferred {
+            strip = strip.child(glyph(&HISTORY, 13., t.muted));
+        }
+        strip = strip.child(label(text, 11.5, 480., t.muted));
     }
     let help = summary.join("  ·  ");
     control(t, format!("usage-{index}"), format!("{} usage · {help}", s.inventory.items[index].name))
@@ -309,7 +317,7 @@ pub(super) fn inspector(s: &State, t: Theme, index: usize, width: f32, pad: f32)
     let u = &s.usage;
     let item = &s.inventory.items[index];
     let peer = s.peer(index);
-    let mut content = col().key(format!("usage-detail-{index}")).w_full().px(pad).py(16.).gap(14.);
+    let mut content = col().key(format!("usage-detail-{index}")).w_full().px(pad).py(14.).gap(12.);
     let title = row()
         .w_full()
         .center_y()
@@ -333,43 +341,17 @@ pub(super) fn inspector(s: &State, t: Theme, index: usize, width: f32, pad: f32)
         return content.child(title).child(paragraph("Reading local session history…", t));
     };
     let date = |day| u.date(day).format("%b %-d").to_string();
-    let span =
-        format!("{} – {}   ·   Last {} days", date(u.period.start()), date(DAYS - 1), u.period.len_days());
+    let project = s.inventory.folder.is_some();
+    let context = if project {
+        "Global includes this project".to_owned()
+    } else {
+        format!("Last {} days", u.period.len_days())
+    };
+    let span = format!("{} – {}   ·   {context}", date(u.period.start()), date(DAYS - 1));
     content = content.child(col().w_full().gap(4.).child(title).child(label(span, 12., 470., t.muted)));
     let cal = u.calendar(index, peer);
-    let project = s.inventory.folder.is_some();
-    let gap = if width < 370. { 13. } else { 20. };
     let space = width - 2. * pad;
-    let map_width = if project { (space - gap) / 2. } else { space };
-    let mut maps = row().w_full().gap(gap);
-    for scope in ScopeMap::visible(s) {
-        maps = maps.child(heatmap(s, t, scope, &cal, map_width));
-    }
-    content = content.child(maps);
-    let mut legend = row().w_full().center_y().gap(5.).child(label("Fewer", 11., 450., t.muted));
-    for count in 0..=4 {
-        let mut sample = col().gap(1.);
-        for scope in ScopeMap::visible(s) {
-            sample = sample
-                .child(el().size(11., if project { 5. } else { 10. }).radius(1.).fill(scope.color(t, count)));
-        }
-        legend = legend.child(sample);
-    }
-    legend = legend.child(label("More", 11., 450., t.muted)).child(spacer());
-    legend = if let Some(day) = u.day {
-        legend.child(label(date(day), 12., 570., t.text)).child(
-            control(t, "clear-day", "Show all days")
-                .h(23.)
-                .px(5.)
-                .gap(4.)
-                .on_press(|s: &mut State| s.usage.select_day(None))
-                .child(label("All days", 11.5, 550., t.accent))
-                .child(glyph(&CLOSE, 11., t.accent)),
-        )
-    } else {
-        legend.child(label("Select a day", 11.5, 460., t.muted))
-    };
-    content = content.child(legend.h(23.).help("Each square is one day · 0, 1, 2, 3 or 4+ uses"));
+    content = content.child(calendars(s, t, &cal, space)).child(calendar_key(s, t, &cal));
     if cal.inferred > 0 {
         content = content.child(reads_toggle(t, u, cal.inferred));
     }
@@ -403,11 +385,6 @@ pub(super) fn inspector(s: &State, t: Theme, index: usize, width: f32, pad: f32)
             .child(recent(t, u, &visits, project));
     }
     let mut notes = col().w_full().gap(5.);
-    if project {
-        notes = notes.child(
-            label("Global includes this project and all other folders.", 11.5, 450., t.muted).w_full().wrap(),
-        );
-    }
     let status = if u.loader.is_pending() {
         "Refreshing local sessions…".into()
     } else {
@@ -428,17 +405,98 @@ pub(super) fn inspector(s: &State, t: Theme, index: usize, width: f32, pad: f32)
     content.child(notes)
 }
 
-fn heatmap(s: &State, t: Theme, scope: ScopeMap, cal: &Calendar, width: f32) -> El {
+fn calendar_key(s: &State, t: Theme, cal: &Calendar) -> El {
+    if let Some(day) = s.usage.day {
+        let date = s.usage.date(day).format("%a, %b %-d").to_string();
+        let count = cal.global[day];
+        let unit = if count == 1 { "event" } else { "events" };
+        return row()
+            .key("day-filter")
+            .w_full()
+            .h(28.)
+            .center_y()
+            .pl(9.)
+            .pr(3.)
+            .radius(5.)
+            .fill(t.selected)
+            .child(label(format!("{date}  ·  {count} {unit}"), 12., 560., t.accent))
+            .child(spacer())
+            .child(
+                control(t, "clear-day", "Show all days")
+                    .h(24.)
+                    .px(6.)
+                    .gap(5.)
+                    .on_press(|s: &mut State| s.usage.select_day(None))
+                    .child(label("All days", 11.5, 550., t.accent))
+                    .child(glyph(&CLOSE, 11., t.accent)),
+            );
+    }
+    let project = s.inventory.folder.is_some();
+    let mut legend = row().w_full().h(28.).center_y().gap(5.).child(label("Fewer", 11., 450., t.muted));
+    for count in 0..=4 {
+        let mut sample = col().gap(1.);
+        for scope in ScopeMap::visible(s) {
+            sample = sample
+                .child(el().size(11., if project { 5. } else { 10. }).radius(1.).fill(scope.color(t, count)));
+        }
+        legend = legend.child(sample);
+    }
+    legend
+        .child(label("More", 11., 450., t.muted))
+        .child(spacer())
+        .child(label("Click a day to filter", 11.5, 500., t.sub))
+        .help("Each square is one day · 0, 1, 2, 3 or 4+ uses")
+}
+
+#[derive(Clone, Copy)]
+struct Grid {
+    width: f32,
+    gap: f32,
+    cell: f32,
+    height: f32,
+}
+
+fn calendars(s: &State, t: Theme, cal: &Calendar, space: f32) -> El {
+    let u = &s.usage;
+    let project = s.inventory.folder.is_some();
+    let show_weeks = u.period != Period::Week;
+    let gutter = if space < 330. { 12. } else { 18. };
+    let axis = if show_weeks { 43. } else { 0. };
+    let width = if project { (space - axis - gutter) / 2. } else { space - axis };
+    let gap = if width < 130. {
+        2.
+    } else if width < 165. {
+        3.
+    } else {
+        4.
+    };
+    let cell = (width - 6. * gap) / 7.;
+    let grid = Grid { width, gap, cell, height: cell.clamp(18., 26.) };
+    let mut maps = row().w_full().items_end();
+    if show_weeks {
+        let mut weeks = col().key("week-labels").w(axis).gap(gap).a11y_hidden();
+        for day in (u.period.start()..DAYS).step_by(7) {
+            weeks = weeks.child(row().h(grid.height).center_y().child(label(
+                u.date(day).format("%b %-d").to_string(),
+                10.5,
+                490.,
+                t.muted,
+            )));
+        }
+        maps = maps.child(weeks);
+    }
+    if project {
+        maps = maps.child(heatmap(s, t, ScopeMap::Project, cal, grid)).child(el().w(gutter));
+    }
+    maps.child(heatmap(s, t, ScopeMap::Global, cal, grid))
+}
+
+fn heatmap(s: &State, t: Theme, scope: ScopeMap, cal: &Calendar, grid: Grid) -> El {
     let u = &s.usage;
     let days = scope.days(cal, u.period);
     let total: u32 = days.iter().sum();
     let active = days.iter().filter(|n| **n > 0).count();
     let color = scope.ink(t);
-    let title = if scope == ScopeMap::Project {
-        s.inventory.folder.as_deref().and_then(Path::file_name).and_then(|s| s.to_str()).unwrap_or("Project")
-    } else {
-        "Global"
-    };
     let name = scope.name();
     let summary = format!("{name} · {total} uses in {active} active days");
     let header = row()
@@ -446,13 +504,16 @@ fn heatmap(s: &State, t: Theme, scope: ScopeMap, cal: &Calendar, width: f32) -> 
         .center_y()
         .gap(5.)
         .child(glyph(scope.icon(), 14., color))
-        .child(label(title, 13., 590., color).truncate_middle().help_when_truncated(title))
+        .child(label(name, 13., 590., color).truncate())
         .child(spacer())
         .child(label(total.to_string(), 19., 660., color));
     let label_days = format!("{active} active day{}", if active == 1 { "" } else { "s" });
-    let head = col().w_full().gap(1.).child(header).child(label(label_days, 11.5, 460., t.muted));
-    let gap = if width < 165. { 3. } else { 4. };
-    let cell = (width - 6. * gap) / 7.;
+    let help = match scope {
+        ScopeMap::Project => s.inventory.folder.as_ref().map(|p| s.paths.pretty(p)).unwrap_or_default(),
+        ScopeMap::Global => "All local sessions, including those without a recorded folder".into(),
+    };
+    let head = col().w_full().gap(1.).child(header).child(label(label_days, 11.5, 460., t.muted)).help(help);
+    let Grid { width, gap, cell, height } = grid;
     let mut calendar =
         col().key(format!("map-{name}")).role("group").label(summary).w(width).gap(gap).child(head);
     let mut weekdays = row().pt(3.).gap(gap);
@@ -479,7 +540,7 @@ fn heatmap(s: &State, t: Theme, scope: ScopeMap, cal: &Calendar, width: f32) -> 
             );
             let mut square = control(t, format!("day-{name}-{day}"), &help)
                 .help(help)
-                .size(cell, cell.min(26.))
+                .size(cell, height)
                 .center()
                 .radius(3.)
                 .checked(selected)
@@ -500,7 +561,7 @@ fn heatmap(s: &State, t: Theme, scope: ScopeMap, cal: &Calendar, width: f32) -> 
                     s.usage.select_day((!selected).then_some(day));
                 });
             if selected {
-                let text = if ink.luminance() > 0.18 { Color::srgb(0x000000) } else { Color::srgb(0xffffff) };
+                let text = count_ink(ink);
                 let number = if count > 99 && cell < 23. { "…".into() } else { count.to_string() };
                 square =
                     square.child(label(number, if cell < 21. { 10. } else { 11.5 }, 650., text).truncate());
@@ -510,6 +571,10 @@ fn heatmap(s: &State, t: Theme, scope: ScopeMap, cal: &Calendar, width: f32) -> 
         calendar = calendar.child(cells);
     }
     calendar
+}
+
+fn count_ink(square: Color) -> Color {
+    if square.luminance() > 0.18 { Color::srgb(0x000000) } else { Color::srgb(0xffffff) }
 }
 
 fn reads_toggle(t: Theme, u: &Usage, count: u32) -> El {
@@ -586,8 +651,8 @@ fn breakdown(
     let label_row = |name: &str| label(name, 12., 470., t.sub);
     if u.triggers {
         table = table
-            .child(metric(label_row("Explicit"), |x| x.explicit.to_string()))
-            .child(metric(label_row("Automatic"), |x| x.automatic.to_string()));
+            .child(metric(label_row("User request"), |x| x.explicit.to_string()))
+            .child(metric(label_row("Agent call"), |x| x.automatic.to_string()));
         if total.unknown > 0 {
             table = table.child(metric(label_row("Unspecified"), |x| x.unknown.to_string()));
         }
@@ -649,8 +714,8 @@ fn recent(t: Theme, u: &Usage, visits: &[&Visit], project: bool) -> El {
     let mut list = col().key("usage-recent").w_full().gap(9.).child(head);
     for v in visits.iter().skip(page * SIZE).take(SIZE) {
         let trigger = match v.trigger {
-            Trigger::Automatic => "Automatic",
-            Trigger::Explicit => "Explicit",
+            Trigger::Automatic => "Agent call",
+            Trigger::Explicit => "User request",
             Trigger::Inferred => "Inferred read",
             Trigger::Unknown => "Unspecified",
         };
@@ -660,12 +725,14 @@ fn recent(t: Theme, u: &Usage, visits: &[&Visit], project: bool) -> El {
             .center_y()
             .gap(7.)
             .child(provider(v.harness, 14., t).help(v.harness.label()))
-            .child(label(trigger, 12., 480., trigger_color));
+            .child(row().w(84.).child(label(trigger, 12., 480., trigger_color)));
         if project {
             event = if v.in_project {
-                event.child(glyph(&FOLDER, 12., t.accent).help("This project"))
+                event.child(label("Project", 11.5, 490., t.accent).help("This project"))
             } else {
-                event.child(glyph(&GLOBE, 12., t.muted).help("Outside this project or no recorded folder"))
+                event.child(
+                    label("Other", 11.5, 490., t.muted).help("Outside this project or no recorded folder"),
+                )
             };
         }
         list = list.child(event.child(spacer()).child(mono(
@@ -675,4 +742,35 @@ fn recent(t: Theme, u: &Usage, visits: &[&Visit], project: bool) -> El {
         )));
     }
     list
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn active_days_stand_out_and_selected_counts_remain_readable() {
+        let contrast = |a: Color, b: Color| {
+            let a = a.luminance() + 0.05;
+            let b = b.luminance() + 0.05;
+            a.max(b) / a.min(b)
+        };
+        for dark in [false, true] {
+            let t = Theme::new(dark);
+            for scope in [ScopeMap::Project, ScopeMap::Global] {
+                let empty = scope.color(t, 0);
+                let mut previous = empty;
+                for n in 0..=4 {
+                    let color = scope.color(t, n);
+                    assert!(contrast(count_ink(color), color) >= 4.5);
+                    if n > 0 {
+                        assert!(contrast(color, empty) >= 3.);
+                        assert!(contrast(color, previous) >= 1.3);
+                        assert_eq!(color.luminance() > previous.luminance(), dark);
+                    }
+                    previous = color;
+                }
+            }
+        }
+    }
 }

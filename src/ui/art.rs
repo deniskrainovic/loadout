@@ -144,11 +144,13 @@ pub fn slot(item: &Item, t: Theme, selected: bool, compact: bool) -> El {
         .a11y_hidden()
 }
 
-pub fn scene(item: &Item, t: Theme, width: f32) -> El {
+pub fn scene(item: &Item, t: Theme, width: f32, compact: bool) -> El {
     static DAY: LazyLock<Pixels> = LazyLock::new(|| png(include_bytes!("../../assets/day.png")));
     static NIGHT: LazyLock<Pixels> = LazyLock::new(|| png(include_bytes!("../../assets/night.png")));
-    let height = (width * 56. / 248.).round();
-    let side = if height >= 108. {
+    let height = if compact { 48. } else { (width * 56. / 248.).round() };
+    let side = if compact {
+        32.
+    } else if height >= 108. {
         64.
     } else if height >= 83. {
         48.
@@ -158,7 +160,7 @@ pub fn scene(item: &Item, t: Theme, width: f32) -> El {
     el().key("equipment")
         .w_full()
         .h(height)
-        .pixels(if t.dark { &NIGHT } else { &DAY })
+        .pixels_fit(if t.dark { &NIGHT } else { &DAY }, rune::SurfaceFit::Fill)
         .image_filter(ImageFilter::Nearest)
         .center()
         .child(Gear::for_item(item).draw(side))

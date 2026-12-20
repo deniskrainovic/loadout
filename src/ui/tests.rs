@@ -566,6 +566,59 @@ fn usage_totals(s: &State) -> (u32, u32) {
     (calendar.project.iter().sum(), calendar.global.iter().sum())
 }
 
+#[cfg(unix)]
+#[test]
+fn shared_skills_align_with_single_harness_names_and_expose_both_harnesses() {
+    for size in [SMALL, (1190., 742.), (1244., 790.), DEFAULT] {
+        let mut rt = fixture(size);
+        let elements = rt.elements();
+        let first = elements
+            .iter()
+            .find(|e| e.text.as_deref() == Some("accessibility-audit") && e.rect[0] < size.0 * 0.6)
+            .unwrap();
+        assert!(!first.text_cut, "first skill is clipped at {size:?}");
+        let heading = elements.iter().find(|e| e.text.as_deref() == Some("Project")).unwrap();
+        let group = rt.find("group-Origin(Workspace)").unwrap();
+        assert!((heading.rect[1] + heading.rect[3] / 2. - group.1).abs() <= 1.);
+        rt.click("group-Origin(Workspace)");
+        rt.settle_all();
+        rt.frame(1. / 60.);
+        let rows = rt.elements();
+        for name in ["brainstorm", "code-review", "debug"] {
+            let row = rows.iter().find(|e| e.text.as_deref() == Some(name)).unwrap();
+            assert!((row.rect[0] - first.rect[0]).abs() <= 1., "{name} is misaligned at {size:?}");
+        }
+        let shared = rows
+            .iter()
+            .filter(|e| e.role == "option")
+            .filter_map(|e| e.accessible_name.as_ref())
+            .find(|name| name.starts_with("code-review"))
+            .unwrap();
+        for text in ["Claude Code", "Codex", "User + agent"] {
+            assert!(shared.contains(text), "{shared} is missing {text}");
+        }
+    }
+}
+
+#[test]
+fn selected_day_keeps_the_range_totals_and_shows_all_three_events_above_the_footer() {
+    let mut rt = fixture((1244., 790.));
+    rt.click("tab-Usage");
+    rt.click("day-Project-21");
+    rt.click("by-trigger");
+    rt.settle_all();
+    rt.frame(1. / 60.);
+    assert_eq!(usage_totals(&rt.state), (24, 24));
+    let elements = rt.elements();
+    assert!(elements.iter().any(|e| e.text.as_deref().is_some_and(|s| s.ends_with("3 events"))));
+    let recent = elements.iter().find(|e| e.key.as_deref() == Some("usage-recent")).unwrap();
+    assert!(recent.visible[3] >= recent.rect[3] - 1., "the footer clips the selected day's activity");
+    let events = elements.iter().filter(|e| {
+        e.rect[1] > recent.rect[1] && matches!(e.text.as_deref(), Some("User request" | "Agent call"))
+    });
+    assert_eq!(events.count(), 3);
+}
+
 #[test]
 fn usage_clicks_open_the_right_skill_and_filter_both_maps_in_both_layouts() {
     for size in [SMALL, DEFAULT] {
@@ -575,18 +628,23 @@ fn usage_clicks_open_the_right_skill_and_filter_both_maps_in_both_layouts() {
         assert_eq!(selected(&rt.state).name, "api-contracts");
         assert_eq!(rt.state.tab, Tab::Usage);
         assert!(rt.find("map-Project").is_some() && rt.find("map-Global").is_some());
+        assert!(rt.find("week-labels").is_some());
         rt.click("day-Global-27");
         assert_eq!(rt.state.usage.day, Some(27));
+        assert!(rt.find("day-filter").is_some());
         rt.click("day-Project-27");
         assert_eq!(rt.state.usage.day, None);
+        assert!(rt.find("day-filter").is_none());
         rt.click("day-Global-10");
         rt.click("days-7");
         assert!(rt.find("day-Global-20").is_none());
         assert!(rt.find("day-Project-21").is_some());
+        assert!(rt.find("week-labels").is_none());
         assert!(rt.state.usage.day.is_none());
         rt.click("days-14");
         assert!(rt.find("day-Global-13").is_none());
         assert!(rt.find("day-Project-14").is_some());
+        assert!(rt.find("week-labels").is_some());
         rt.click("days-28");
         rt.click("day-Project-0");
         rt.click("clear-day");

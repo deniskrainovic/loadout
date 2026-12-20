@@ -31,11 +31,6 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
     let skills = s.page == Page::Library(Kind::Skill)
         || (s.page == Page::Contents && results.iter().any(|&i| s.inventory.items[i].kind == Kind::Skill));
     let compact_header = skills && width < 500.;
-    // Keep a single set of column labels visible while scrolling. Narrow
-    // panes and mixed collections use the current skill group's sticky row.
-    let fixed_legend = s.page == Page::Library(Kind::Skill)
-        && !results.is_empty()
-        && width >= if s.inventory.folder.is_some() { 590. } else { 500. };
     let has_filters = s.filters.visibility != Visibility::All || s.filters.origin != Origin::All;
     let mut filter = control(t, "open-filters", "Filter by scope or status")
         .h(30.)
@@ -129,9 +124,6 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
                 if active { 600. } else { 480. },
                 if active { t.on_gold } else { t.sub },
             )));
-        }
-        if fixed_legend {
-            access = access.child(spacer()).child(activity::legend(s, t, width));
         }
         header = header.child(access);
     }
@@ -230,11 +222,8 @@ pub fn list(s: &State, t: Theme, results: Vec<usize>, selected: Option<usize>, w
                             .child(heading(name, t))
                             .child(label(count.to_string(), 11., 500., t.muted))
                             .child(spacer());
-                        if skills
-                            && !fixed_legend
-                            && !closed
-                            && !matches!(scope, Group::Category(k) if k != Kind::Skill)
-                        {
+                        // Keep the labels pinned to their own columns, below the filter bar.
+                        if skills && !closed && !matches!(scope, Group::Category(k) if k != Kind::Skill) {
                             header.child(activity::legend(s, t, width))
                         } else {
                             header
@@ -267,52 +256,97 @@ fn item_row(s: &State, t: Theme, index: usize, selected: bool, width: f32, other
     let peer = other.map(|i| &s.inventory.items[i]);
     let narrow = width < 450.;
     let equipment = matches!(item.kind, Kind::Skill | Kind::Command);
+    let skill = item.kind == Kind::Skill;
+    // Leave room for a useful name even when a row needs both harness logos.
+    let compact = skill && width < if s.inventory.folder.is_some() { 580. } else { 485. };
+    let varies = peer.is_some_and(|p| p.invocation != item.invocation || p.status != item.status);
+    let dim = skill
+        && !selected
+        && !varies
+        && matches!(item.status, Status::Disabled | Status::Inactive | Status::Shadowed | Status::Duplicate);
     let mut title = row().center_y().w_full().gap(6.);
-    if equipment {
-        title = title.child(provider(item.harness, 14., t).help(item.harness.label()));
+    let harnesses = || {
+        let mut icons =
+            row().center().gap(3.).child(provider(item.harness, 16., t).help(item.harness.label()));
         if let Some(other) = peer {
-            title = title.child(provider(other.harness, 14., t).help(other.harness.label()));
+            icons = icons.child(provider(other.harness, 16., t).help(other.harness.label()));
         }
+        if skill && !compact && s.harness.is_none() {
+            icons = icons.w(38.);
+        }
+        if dim { icons.opacity(0.7) } else { icons }
+    };
+    if equipment && !compact {
+        title = title.child(harnesses());
     }
+    let ink = if selected {
+        t.accent
+    } else if dim {
+        t.muted
+    } else {
+        t.text
+    };
     title = title.child(
-        label(&item.name, 13.5, if selected { 620. } else { 550. }, if selected { t.accent } else { t.text })
+        label(&item.name, 13.5, if selected { 620. } else { 550. }, ink)
             .truncate()
             .help_when_truncated(&item.name),
     );
     if item.is_link() && peer.is_none() {
         title = title.child(glyph(&LINK, 13., t.muted));
     }
-    let mut badge = if peer.is_some_and(|p| p.invocation != item.invocation || p.status != item.status) {
+    let mut badge = if varies {
         label("Varies", 11.5, 500., t.yellow).help("Different rules for Claude Code and Codex")
     } else if item.status == Status::Active && item.invocation.is_none() {
         el()
     } else if item.status.available()
         && let Some(invocation) = item.invocation
     {
-        badge(t, invocation)
+        if skill && invocation == Invocation::Both {
+            row().h(22.).center_y().px(if compact { 0. } else { 8. }).child(label(
+                invocation.label(),
+                11.5,
+                470.,
+                t.muted,
+            ))
+        } else {
+            badge(t, invocation)
+        }
     } else {
         status_pill(t, item.status)
     };
-    if item.status == Status::Conditional && item.invocation.is_some() || item.status == Status::OnDemand {
+    if !varies
+        && (item.status == Status::Conditional && item.invocation.is_some()
+            || item.status == Status::OnDemand)
+    {
         badge = badge.help(item.status.label());
     }
-    let button = control(
-        t,
-        format!("item-{index}"),
-        format!("{} · {} · {}", item.name, item.harness.label(), item.status.label()),
-    )
-    .role("option")
-    .focus_selected(selected)
-    .focusable(true)
-    .w_full()
-    .h(row_height(item.kind == Kind::Skill, narrow))
-    .px(if narrow { 8. } else { 12. })
-    .gap(if narrow { 8. } else { 12. })
-    .radius(6.)
-    .border(1., if selected { t.accent.alpha(0.52) } else { Color::TRANSPARENT })
-    .fill(if selected { t.selected } else { Color::TRANSPARENT })
-    .hover_fill(if selected { t.selected } else { t.hover })
-    .on_press(move |s: &mut State, tx: &mut Tx| s.select(index, tx));
+    let mut description = format!("{} · {}", item.name, item.harness.label());
+    if let Some(other) = peer {
+        description.push_str(&format!(" and {}", other.harness.label()));
+    }
+    if varies {
+        description.push_str(" · Rules vary by harness");
+    } else {
+        description.push_str(&format!(" · {}", item.status.label()));
+        if item.status.available()
+            && let Some(invocation) = item.invocation
+        {
+            description.push_str(&format!(" · {}", invocation.label()));
+        }
+    }
+    let button = control(t, format!("item-{index}"), description)
+        .role("option")
+        .focus_selected(selected)
+        .focusable(true)
+        .w_full()
+        .h(row_height(skill, narrow))
+        .px(if narrow { 8. } else { 12. })
+        .gap(if narrow { 8. } else { 12. })
+        .radius(6.)
+        .border(1., if selected { t.accent.alpha(0.52) } else { Color::TRANSPARENT })
+        .fill(if selected { t.selected } else { Color::TRANSPARENT })
+        .hover_fill(if selected { t.selected } else { t.hover })
+        .on_press(move |s: &mut State, tx: &mut Tx| s.select(index, tx));
     let logo = if equipment {
         art::slot(item, t, selected, narrow)
     } else if peer.is_some() {
@@ -323,13 +357,12 @@ fn item_row(s: &State, t: Theme, index: usize, selected: bool, width: f32, other
         provider_tile(item.harness, if narrow { 28. } else { 32. }, t)
     };
     let info = col().grow(1.).min_w(0.).gap(4.).child(title);
-    let button = button.child(logo);
-    if item.kind == Kind::Skill {
-        let compact = width < if s.inventory.folder.is_some() { 554. } else { 458. };
+    let button = button.child(if dim { logo.opacity(0.6) } else { logo });
+    if skill {
         let button = if compact {
-            button.child(info.child(row().child(badge)))
+            button.child(info.child(row().gap(6.).center_y().child(harnesses()).child(badge)))
         } else {
-            button.child(info).child(badge)
+            button.child(info).child(row().w(92.).center_y().child(badge))
         };
         return button.child(activity::indicator(s, t, index, other, width));
     }

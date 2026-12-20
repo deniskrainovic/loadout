@@ -12,7 +12,7 @@ If you started with `--demo`, quit and restart without that flag to open your ow
 
 Choose **Claude Code**, **Codex** or **All harnesses**. The **Inventory** sidebar separates skills, settings, instructions, rules, agents, commands, hooks, MCP servers, plugins, output styles and config files.
 
-Loadout gives each skill a pixel-art icon based on its name. The same icon appears in the list, the **Details** scene and recovery. Read the Claude Code and Codex logos to see which tools found a skill, and its invocation badge to see who can run it. The sun or moon in the toolbar switches between light and dark for the current session.
+Loadout gives each skill a pixel-art icon based on its name. The same icon appears in the list, the **Details** scene and recovery. The Claude Code and Codex logos show which tools found a skill. The invocation label tells you who can run it. Restricted skills have a colored badge, and disabled skills appear dimmed. The sun or moon in the toolbar switches between light and dark for the current session.
 
 - Search by name, description, scope or source path. Skill descriptions appear in **Details** and remain searchable. You can paste a skill name with its leading `/` or `$`. **Filter** narrows the view to a scope, linked sources, invalid files or unavailable entries.
 - In **Skills**, choose **User + agent**, **User only** or **Agent only**. In the demo, compare **deploy-preview** with **database-migrate**. Both require explicit invocation. Claude Code records the restriction in the skill itself. Codex uses the adjacent `agents/openai.yaml`, visible in **Metadata**.
@@ -33,9 +33,11 @@ Choose **7d**, **14d** or **28d** in Skills. Each square represents one local ca
 
 These are overlapping totals. For example, the demo’s **code-review** has 18 uses in Orbit and 45 globally. That leaves 27 outside Orbit. Switching to **Global** hides the project map.
 
-Click the maps on a row or select the **Usage** tab. Hover a square for its date and count. Click any square to highlight that day in both maps and filter the breakdown and activity list. Click it again or choose **All days** to return to the full range. The arrows beside **Recent activity** page through the matching records.
+Click the maps on a row or select the **Usage** tab. In the 14-day and 28-day views, the date on the left marks the first day of each row. Hover a square for its date and count. Click a square to highlight that day in both maps and filter the breakdown and activity list. The totals above the maps still cover the whole range. Click the square again or choose **All days** to clear the filter.
 
-**By harness** separates Claude Code and Codex. For a shared row, the sidebar lets you inspect one harness at a time. **By trigger** separates explicit requests from agent-initiated ones. **Unspecified** means the skill was loaded but the record doesn’t identify the trigger. **Sessions** counts distinct recorded sessions, even when a skill ran several times in one session.
+**By harness** separates Claude Code and Codex. For a shared row, the sidebar lets you inspect one harness at a time. **By trigger** separates an explicit **User request** from an **Agent call** made through a tool. **Unspecified** means the skill was loaded but the record doesn’t identify the trigger. **Sessions** counts distinct recorded sessions, even when a skill ran several times in one session.
+
+The arrows beside **Recent activity** page through matching records. **Project** marks activity in the open folder and its descendants. **Other** covers sessions elsewhere and sessions without a recorded folder.
 
 ### How counts are reconstructed
 
@@ -48,7 +50,7 @@ Loadout scans the following local directories at startup and on refresh. It hono
 
 Loadout reads JSONL and Zstandard-compressed JSONL. It matches a recorded skill path against the scanned document or its resolved link target. With only a name, it looks for one unambiguous match in the applicable scope. A mention, a skill catalog entry or a failed request alone adds no use. These counts describe skill loads and cannot tell you whether the task succeeded.
 
-**Inferred reads** starts off. Some Codex sessions only show a command opening `SKILL.md`. A purple read count marks that weaker evidence. Toggle **Inferred reads** above the list or **Include inferred reads** in Usage to add it to all maps for the current app session. Totals containing inferred reads appear in purple in the list. A direct load takes precedence over a read in the same recorded turn.
+**Inferred reads** starts off. Some Codex sessions only show a command opening `SKILL.md`. A clock and a read count mark skills with only that evidence. Toggle **Inferred reads** above the list (**Reads** in narrow windows) or **Include inferred reads** in Usage to add it to all maps for the current app session. Totals containing inferred reads appear in purple in the list. A direct load takes precedence over a read in the same recorded turn.
 
 **No history** means Loadout found no matching records in the last 28 days. A zero in a shorter range can mean there was activity earlier. Missing or rotated logs, unrecognized formats, ambiguous names, moved documents and sessions that were never saved can all lower counts. The inspector warns when files are unreadable or exceed scan limits.
 

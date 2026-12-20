@@ -61,7 +61,7 @@ pub fn titlebar(s: &State, t: Theme, side: f32, insets: rune::ChromeInsets, widt
     if width > 1030. {
         open = open.child(label("Open folder", 12., 500., t.sub));
     }
-    controls = controls.child(open).child(spacer());
+    controls = controls.child(open);
     {
         let prompt = match s.page {
             Page::Library(k) => format!("Search {}", k.label().to_lowercase()),
@@ -108,7 +108,7 @@ pub fn titlebar(s: &State, t: Theme, side: f32, insets: rune::ChromeInsets, widt
                     .child(glyph(&CLOSE, 15., t.sub)),
             )
         };
-        controls = controls.child(field);
+        controls = controls.child(field.ml(10.)).child(spacer());
     }
     let mut undo = tool(t, "undo", "Undo last change   ⌘Z", &UNDO);
     if let Some(e) = s.history.first() {
@@ -178,8 +178,11 @@ fn nav_row(t: Theme, key: &str, name: &str, g: El, selected: bool, height: f32, 
 }
 
 pub fn sidebar(s: &State, t: Theme, width: f32, height: f32) -> El {
-    let rh = if height < 745. { 29. } else { 33. };
-    let mut top = col().w_full().px(11.).pt(21.).pb(10.).gap(2.).child(heading("Harness", t).ml(11.).mb(6.));
+    let short = height < 745.;
+    let rh = if short { 29. } else { 33. };
+    let section = |name| heading(name, t).ml(11.).mb(if short { 3. } else { 6. });
+    let mut top =
+        col().w_full().px(11.).pt(if short { 13. } else { 21. }).pb(10.).gap(2.).child(section("Harness"));
     for (i, (name, harness)) in
         [("All harnesses", None), ("Claude Code", Some(Harness::Claude)), ("Codex", Some(Harness::Codex))]
             .into_iter()
@@ -197,7 +200,7 @@ pub fn sidebar(s: &State, t: Theme, width: f32, height: f32) -> El {
         }
         top = top.child(nav);
     }
-    top = top.child(el().h(14.)).child(heading("Inventory", t).ml(11.).mb(6.));
+    top = top.child(el().h(if short { 8. } else { 14. })).child(section("Inventory"));
     for &kind in Kind::ALL {
         let selected = s.page == Page::Library(kind);
         let g = art::Gear::category(kind).draw(16.);
@@ -206,7 +209,7 @@ pub fn sidebar(s: &State, t: Theme, width: f32, height: f32) -> El {
                 .on_press(move |s: &mut State, tx: &mut Tx| s.navigate(Page::Library(kind), tx)),
         );
     }
-    let mut bottom = col().px(11.).py(10.).gap(2.).w_full();
+    let mut bottom = col().px(11.).py(if short { 6. } else { 10. }).gap(2.).w_full();
     for (page, name, key, icon, count) in [
         (Page::Sources, "Load paths", "nav-sources", &PATHS, None),
         (

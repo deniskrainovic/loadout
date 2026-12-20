@@ -71,15 +71,15 @@ pub fn inspector(s: &State, t: Theme, selected: Option<usize>, width: f32) -> El
     let content = match s.active_tab(index) {
         Tab::Details => {
             let scroll = if matches!(item.kind, Kind::Skill | Kind::Command) {
-                scroll.child(art::scene(item, t, width))
+                scroll.child(art::scene(item, t, width, false))
             } else {
                 scroll
             };
             scroll.child(overview(s, t, index, padding))
         }
-        Tab::Usage => {
-            scroll.child(art::scene(item, t, width)).child(activity::inspector(s, t, index, width, padding))
-        }
+        Tab::Usage => scroll
+            .child(art::scene(item, t, width, true))
+            .child(activity::inspector(s, t, index, width, padding)),
         Tab::Source | Tab::Metadata => source::pane(s, t, index, padding),
     };
     let mut footer = row().key("inspector-actions").w_full().h(62.).px(padding).center_y().gap(6.);
